@@ -67,11 +67,13 @@ export function renderSidebar(
   heading: boolean,
   right = false,
   resizing = false,
+  highlighted = false,
 ): string {
   if (width <= 0) return "";
   const label = fit(text, width - 1);
-  const style =
-    heading || label === "EXPLORER"
+  const style = highlighted
+    ? "\x1b[1;38;5;231;48;5;24m"
+    : heading || label === "EXPLORER"
       ? section
       : label.startsWith("+ ") || label.startsWith("↗ ")
         ? button

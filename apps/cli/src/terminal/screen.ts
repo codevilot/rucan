@@ -23,7 +23,11 @@ import { sidebarWidth } from "./sidebar-layout.js";
 import { paletteBounds } from "./palette-layout.js";
 import type { Writable } from "node:stream";
 
-const resizePointer = "\x1b]22;ew-resize\x1b\\";
+const pointers = {
+  resize: "\x1b]22;ew-resize\x1b\\",
+  grab: "\x1b]22;grab\x1b\\",
+  grabbing: "\x1b]22;grabbing\x1b\\",
+};
 const resetPointer = "\x1b]22;\x1b\\";
 const hideCursor = "\x1b[?25l";
 
@@ -67,6 +71,9 @@ export interface ScreenModel {
   footer: string;
   sidebarLines: readonly string[];
   resizingSidebar?: boolean;
+  sidebarDragEnabled?: boolean;
+  sidebarDragRow?: number;
+  draggingWorkspace?: boolean;
   textSelection?: boolean;
   selectedRows?: readonly SelectedRow[];
   contentLines?: readonly string[];
@@ -88,7 +95,7 @@ export class Screen {
   #blocked = false;
   #keyModes = "";
   #mouseMode = "";
-  #resizingSidebar = false;
+  #pointer: keyof typeof pointers | undefined;
 
   constructor(output: Writable) {
     this.#output = output;
@@ -163,6 +170,7 @@ export class Screen {
         row === 0,
         rightSidebar,
         resizingSidebar,
+        model.sidebarDragRow === row + 2,
       );
       let line = rightSidebar ? "" : sidebar;
       const terminalRow = row + 2;
@@ -197,9 +205,16 @@ export class Screen {
     lines.push(renderFooter(footer, layout.cols));
 
     let output = hideCursor;
-    if (resizingSidebar !== this.#resizingSidebar) {
-      output += resizingSidebar ? resizePointer : resetPointer;
-      this.#resizingSidebar = resizingSidebar;
+    const pointer = resizingSidebar
+      ? "resize"
+      : model.sidebarDragRow === undefined
+        ? undefined
+        : model.draggingWorkspace
+          ? "grabbing"
+          : "grab";
+    if (pointer !== this.#pointer) {
+      output += pointer ? pointers[pointer] : resetPointer;
+      this.#pointer = pointer;
     }
     if (
       this.#paintedLayout &&
@@ -229,7 +244,7 @@ export class Screen {
     }
     const mouse = model.textSelection
       ? "off"
-      : grid?.mouse === "any-motion"
+      : model.sidebarDragEnabled || grid?.mouse === "any-motion"
         ? "1003"
         : "1002";
     if (mouse !== this.#mouseMode) {
@@ -270,8 +285,8 @@ export class Screen {
   leave(): void {
     this.#latest = undefined;
     this.#output.off("drain", this.#onDrain);
-    const pointer = this.#resizingSidebar ? resetPointer : "";
-    this.#resizingSidebar = false;
+    const pointer = this.#pointer ? resetPointer : "";
+    this.#pointer = undefined;
     this.#output.write(
       pointer +
         reset +
