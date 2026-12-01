@@ -28,9 +28,10 @@ import {
 } from "./workspace-launcher.js";
 import { closeDialogInput } from "./close-dialog.js";
 import { sidebarActionAt } from "./sidebar-actions.js";
-import { SidebarLayout } from "./sidebar-layout.js";
+import { SidebarLayout, sidebarWidth } from "./sidebar-layout.js";
 import { openSshShell } from "./ssh-shell.js";
 import { paletteShortcut, type Mode } from "./view.js";
+import { WorkspaceOrder } from "./workspace-order.js";
 import { workspaceScreen } from "./workspace-screen.js";
 import { listTmux, openTmux, type TmuxTarget } from "./tmux.js";
 import { TerminalWatch } from "./watch.js";
@@ -167,6 +168,7 @@ class InteractiveWorkspace {
   #tmux: TmuxTarget[] = [];
   #tmuxIndex = 0;
   #workspaces: NativeWorkspace[] = [];
+  readonly #workspaceOrder: WorkspaceOrder;
   #selected: NativeWorkspace | undefined;
   #snapshot: TerminalSnapshot | undefined;
   #controlsInput = false;
@@ -186,6 +188,7 @@ class InteractiveWorkspace {
     this.#client = client;
     this.#config = config;
     this.#host = host;
+    this.#workspaceOrder = new WorkspaceOrder(host);
     this.#connect = connect;
     this.#watcher = new TerminalWatch(connect);
     this.#paneWatches = new PaneWatches(connect);
@@ -197,9 +200,10 @@ class InteractiveWorkspace {
   async run(
     requested: string | undefined,
   ): Promise<WorkspaceResult | undefined> {
-    this.#workspaces = (await listWorkspaces(this.#client)).filter(
+    const running = (await listWorkspaces(this.#client)).filter(
       ({ running }) => running,
     );
+    this.#workspaces = await this.#workspaceOrder.restore(running);
     const target = requested
       ? this.#workspaces.find(
           ({ id, name }) => id === requested || name === requested,
@@ -218,7 +222,7 @@ class InteractiveWorkspace {
         this.#layout = geometry(
           process.stdout.rows || 24,
           process.stdout.columns || 80,
-          this.#sidebar.preferred,
+          this.#textSelection ? 0 : this.#sidebar.preferred,
           this.#sidebar.side,
         );
         if (!this.#layout.sidebar) this.#sidebar.cancelDrag();
@@ -379,6 +383,7 @@ class InteractiveWorkspace {
   }
 
   async #select(workspace: NativeWorkspace, render = true): Promise<void> {
+    await this.#workspaceOrder.save(this.#workspaces);
     this.#selection = undefined;
     const previous = this.#selected;
     let controls: boolean;
@@ -488,6 +493,11 @@ class InteractiveWorkspace {
       running,
       selected?.id,
     );
+    if (
+      previous.length !== workspaces.length ||
+      workspaces.some(({ id }, index) => previous[index]?.id !== id)
+    )
+      await this.#workspaceOrder.save(workspaces);
     this.#workspaces = workspaces;
     const runningIds = new Set(workspaces.map(({ id }) => id));
     if (selected)
@@ -995,6 +1005,8 @@ class InteractiveWorkspace {
     row: number;
     col: number;
   }): SelectionArea | undefined {
+    const { contentStart, cols, sidebar } = this.#layout;
+    if (col <= contentStart || col > contentStart + cols - sidebar) return;
     const { panes } = this.#panes.view(this.#layout);
     const pane =
       panes.length > 1
@@ -1051,17 +1063,20 @@ class InteractiveWorkspace {
       if (release && (button & ~28) === 0) {
         this.#paneDrag = undefined;
         const workspace = this.#workspaces.find(({ id }) => id === drag.id);
-        if (workspace && drag.moved) {
+        const hit = this.#sidebarHit(event);
+        if (
+          workspace &&
+          !drag.moved &&
+          hit?.type === "workspace" &&
+          hit.workspace.id === drag.id
+        ) {
+          this.#hoveredWorkspace = drag.id;
+          await this.#select(workspace);
+        } else if (workspace) {
           const drop = this.#panes.drop(this.#layout, drag.id, row, col);
           if (drop) {
             drop.apply();
             await this.#select(workspace);
-          }
-        } else {
-          const hit = this.#sidebarHit(event);
-          if (hit?.type === "workspace" && hit.workspace.id === drag.id) {
-            this.#hoveredWorkspace = drag.id;
-            if (workspace) await this.#select(workspace);
           }
         }
         this.#draw();
@@ -1344,6 +1359,8 @@ class InteractiveWorkspace {
       this.#selection = undefined;
       this.#textSelection = !this.#textSelection;
       this.#mode = "terminal";
+      this.#applySidebar();
+      await this.#resize();
     } else if (key === "n") {
       await this.#openWorkspaceLauncher();
     } else if (key === "E" && !this.#host) {
@@ -1387,7 +1404,7 @@ class InteractiveWorkspace {
       this.#workspaces,
       this.#selected?.id,
       this.#update,
-      this.#layout.sidebar > 0,
+      sidebarWidth(this.#layout.cols, this.#sidebar.preferred) > 0,
       this.#sidebar.side,
       !this.#host,
       this.#textSelection,
@@ -1443,7 +1460,7 @@ class InteractiveWorkspace {
     this.#layout = geometry(
       this.#layout.rows,
       this.#layout.cols,
-      this.#sidebar.preferred,
+      this.#textSelection ? 0 : this.#sidebar.preferred,
       this.#sidebar.side,
     );
     this.#draw();
