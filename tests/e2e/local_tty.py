@@ -114,7 +114,7 @@ def run():
             '    exec env SHELL="${0%/*}/ssh-login" /bin/sh -c "$6";;\n'
             '  "ops@192.0.2.7" | "-o StrictHostKeyChecking=ask -t -- ops@192.0.2.7 sh -c "*)\n'
             '    [ "$#" -eq 1 ] || [ "$shared" = yes ] || exit 2\n'
-            '    printf "\\033]7;file://host/srv/QA%%20folder\\007SSH-ARGV-ok %s\\n" "$$";;\n'
+            '    printf "\\033]7;file://192.0.2.7/srv/QA%%20folder\\007SSH-ARGV-ok %s\\n" "$$";;\n'
             '  "-o StrictHostKeyChecking=ask -t -- saved-fixture sh -c "*)\n'
             '    [ "$shared" = yes ] || exit 2\n'
             '    printf "\\033]7;file://192.0.2.88/srv/demo\\007SSH-ALIAS-ready\\n";;\n'
@@ -749,18 +749,18 @@ def exercise_session_exit(node, env):
         foreground = shlex.quote(str(Path(env["XDG_CONFIG_HOME"]) / "foreground/ssh"))
         os.write(master, f"PS1='RUCAN-LOCAL> '; {foreground} ops@192.0.2.7\r".encode())
         read_until(master, b"FOREGROUND-SSH-ready")
-        read_until(master, "›1 ◇ 192.0.2.7".encode())
+        read_until(master, "›1 ◇ ops@192.0".encode())
         os.write(master, b"\x1b[<0;20;3M")
         read_until(master, b"SSH-ARGV-ok")
         sessions = json.loads(subprocess.check_output(node + ["ls"], env=env))
         clone = next(item for item in sessions if item.get("sshTarget") == "ops@192.0.2.7" and item["state"]["type"] == "running")
         subprocess.check_call(node + ["kill", clone["id"]], env=env)
-        read_until(master, "›1 ◇ 192.0.2.7".encode())
+        read_until(master, "›1 ◇ ops@192.0".encode())
         os.write(master, b"\x03")
         read_until(master, b"RUCAN-LOCAL>")
-        os.write(master, f"{foreground} -p 2222 ops@192.0.2.8\r".encode())
+        os.write(master, f"{foreground} -p 2222 -l qa 192.0.2.8\r".encode())
         read_until(master, b"FOREGROUND-SSH-ready")
-        read_until(master, "›1 ◇ 192.0.2.8".encode())
+        read_until(master, "›1 ◇ qa@192.0".encode())
         os.write(master, b"\x03")
         read_until(master, "›1 ◇ loc… / proj".encode())
         os.write(master, b"printf 'LOCAL-%s\\n' restored\r")
@@ -775,13 +775,13 @@ def exercise_session_exit(node, env):
             node + ["new", "ssh", "ops@192.0.2.7"],
             env=env,
         )
-        read_until(master, " 2 ◇ 192".encode())
+        read_until(master, " 2 ◇ ops".encode())
         choose_action(master, "2")
         read_until(master, b"SSH-ARGV-ok")
         choose_action(master, "1")
         read_until(master, "›1 ◇ loc… / proj".encode())
         os.write(master, b"\x1b[<0;20;4M")
-        frame = read_until(master, "›3 ◇ 19".encode())
+        frame = read_until(master, "›3 ◇ ops".encode())
         sessions = json.loads(subprocess.check_output(node + ["ls"], env=env))
         ssh_sessions = [item for item in sessions if item.get("sshTarget") == "ops@192.0.2.7" and item["state"]["type"] == "running"]
         assert len(ssh_sessions) == 2

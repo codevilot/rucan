@@ -49,6 +49,7 @@ async function linuxArgs(pid: number): Promise<string[]> {
 
 function displayTarget(args: readonly string[]): string | undefined {
   let index = 0;
+  let account: string | undefined;
   while (index < args.length) {
     const arg = args[index];
     if (!arg) return undefined;
@@ -65,12 +66,16 @@ function displayTarget(args: readonly string[]): string | undefined {
     if (option !== "-p" && option !== "-l" && option !== "-J") return undefined;
     const value = arg.slice(2) || args[++index];
     if (!value || value.startsWith("-")) return undefined;
+    if (option === "-l" && account === undefined) account = value;
     index++;
   }
   const target = args[index];
-  return index === args.length - 1 && target && validSshDestination(target)
-    ? target
-    : undefined;
+  if (index !== args.length - 1 || !target) return undefined;
+  if (!validSshDestination(target)) return undefined;
+  const destination = account
+    ? `${account}@${target.split("@").at(-1)}`
+    : target;
+  return validSshDestination(destination) ? destination : undefined;
 }
 
 /** Inspect the local foreground job when agent metadata lacks a usable destination. */
