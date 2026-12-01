@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import pty
+import shlex
+import shutil
 import signal
 import sys
 import struct
@@ -89,6 +91,65 @@ def exercise_tmux(env):
     assert failed.returncode and "externally owned tmux" in failed.stderr
 
 
+def exercise_interactive_retry(root, env, artifact):
+    shell(env, """printf '%s\n' 'PS1="RUCAN-SSH-PROMPT> "' >> "$HOME/.profile" """)
+    prompt = b"RUCAN-SSH-PROMPT>"
+    gate = root / "interactive-online"
+    proxy_pid = root / "interactive-proxy-pid"
+    proxy = root / "interactive-proxy"
+    config = root / "interactive-ssh-config"
+    bin_dir = root / "interactive-bin"
+    bin_dir.mkdir()
+    config_text = Path(env["RUCAN_SSH_CONFIG"]).read_text()
+    proxy_command = next(line.strip().removeprefix("ProxyCommand ") for line in config_text.splitlines() if line.strip().startswith("ProxyCommand "))
+    proxy.write_text(
+        "#!/bin/sh\n"
+        f"test -f {shlex.quote(str(gate))} || exit 1\n"
+        f"printf '%s\\n' \"$$\" > {shlex.quote(str(proxy_pid))}\n"
+        f"exec {proxy_command}\n"
+    )
+    proxy.chmod(0o700)
+    config.write_text(config_text.replace(proxy_command, shlex.quote(str(proxy)), 1))
+    real_ssh = shutil.which("ssh")
+    assert real_ssh
+    ssh = bin_dir / "ssh"
+    ssh.write_text(f'#!/bin/sh\nexec {shlex.quote(real_ssh)} -F {shlex.quote(str(config))} "$@"\n')
+    ssh.chmod(0o700)
+    local = dict(env, PATH=f"{bin_dir}{os.pathsep}{env['PATH']}",
+                 RUCAN_AGENT_SOCKET=str(root / "local-agent.sock"), RUCAN_AGENT_BINARY=str(artifact))
+    gate.touch()
+    try:
+        created = json.loads(output(NODE + ["new", "ssh", HOST], local))
+        assert created["sshTarget"] == HOST and created["sshReconnect"] is False
+        master, process = start_terminal(local, None, ["attach", created["id"]])
+        try:
+            read_until(master, prompt, seconds=15)
+            os.write(master, b"retry_marker=old; printf 'RETRY-%s\\n' ready\r")
+            read_until(master, b"RETRY-ready", seconds=15)
+            gate.unlink()
+            os.kill(int(proxy_pid.read_text()), signal.SIGTERM)
+            read_until(master, b"SSH interrupted. Reconnecting", seconds=15)
+            inventory = json.loads(output(NODE + ["ls"], local))
+            assert any(item["id"] == created["id"] and item["pid"] == created["pid"] and item["state"]["type"] == "running" for item in inventory)
+            gate.touch()
+            os.write(master, b"\r")
+            for attempt in range(5):
+                os.write(master, b"printf 'RETRY-%s\\n' \"${retry_marker-unset}\"\r")
+                try:
+                    read_until(master, b"RETRY-unset", seconds=3)
+                    break
+                except AssertionError:
+                    if attempt == 4:
+                        raise
+            os.write(master, b"exit\r")
+            read_until(master, b"\x1b[?1049l")
+            assert process.wait(timeout=5) == 0
+        finally:
+            stop_terminal(master, process, signal.SIGTERM)
+    finally:
+        output(NODE + ["shutdown", "--force"], local)
+
+
 def run(root, container, artifact, with_tmux):
     host_key = None
     for _ in range(30):
@@ -112,6 +173,7 @@ def run(root, container, artifact, with_tmux):
     assert shell(first, 'for tool in node npm rustc cargo; do ! command -v "$tool" || exit 1; done; printf offline') == "offline"
     if not with_tmux:
         assert shell(first, "! command -v tmux && printf absent") == "absent"
+        exercise_interactive_retry(root, first, artifact)
     unsigned = subprocess.run(
         NODE + ["remote", "install", HOST, str(artifact), "0" * 64],
         env=first, capture_output=True, text=True, timeout=15, check=False,

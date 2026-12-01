@@ -1,6 +1,10 @@
 # Remote workspaces
 
-To create a managed OpenSSH tab from the CLI, run `rucan new ssh -o StrictHostKeyChecking=ask -- user@host` and select the new session in Rucan. You can use an IP address or an SSH alias as the destination. The agent that owns the session runs OpenSSH with its host’s SSH configuration and credentials. The tab supports OpenSSH's host-key confirmation and authentication prompts. It stays available while the underlying SSH connection is alive. Click **+** on the SSH tab's row to open another connection to the same destination. If the tab has reported a working directory through OSC 7, the new shell starts there.
+To create a managed OpenSSH tab from the CLI, run `rucan new ssh -o StrictHostKeyChecking=ask -- user@host` and select the new session in Rucan. You can use an IP address or an SSH alias as the destination. The agent that owns the session runs OpenSSH with its host’s SSH configuration and credentials. The tab supports OpenSSH's host-key confirmation and authentication prompts. Click **+** on the SSH tab's row to open another connection to the same destination. If the tab has reported a working directory through OSC 7, the new shell starts there.
+
+## Reconnect an interactive SSH tab
+
+Open a tab from the local **SSH connect** palette entry, an SSH alias in **New workspace**, or a local `rucan new ssh` invocation with just a destination and optional host verification as shown above. If OpenSSH reports a connection failure, Rucan keeps the workspace and retries in the same PTY. Press **Enter** to retry immediately or **Ctrl+C** to stop during the wait. OpenSSH can prompt for authentication again. Reconnecting opens a fresh remote shell and can reuse the tab's starting directory. For running remote commands and shell state, use **SSH connect and resume** with remote tmux or an agent-backed workspace.
 
 ## Agent-backed remote workspaces
 

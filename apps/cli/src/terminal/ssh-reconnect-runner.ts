@@ -3,7 +3,11 @@ import { closeSync, constants, openSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { ReadStream } from "node:tty";
 
-const [, , , ...args] = process.argv;
+const [, , , ...options] = process.argv;
+const newShell = options[0] === "--rucan-retry-shell";
+const args = newShell ? options.slice(1) : options;
+const resetShellModes =
+  "\x1b[?1049l\x1b[?1l\x1b>\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[0m";
 const stop = new AbortController();
 let child: ReturnType<typeof spawn> | undefined;
 const terminate = (): void => {
@@ -90,7 +94,8 @@ while (!stop.signal.aborted) {
   // Stagger simultaneous retries from tabs that lost a shared transport.
   const waiting = waitToRetry(retry - Math.floor(Math.random() * 250));
   process.stderr.write(
-    `\r\nSSH interrupted. Reconnecting in ${seconds}s · Enter retry · Ctrl+C stop\r\n`,
+    (newShell ? resetShellModes : "") +
+      `\r\nSSH interrupted. Reconnecting in ${seconds}s · Enter retry · Ctrl+C stop\r\n`,
   );
   await waiting;
   retry = Math.min(retry * 2, 15000);

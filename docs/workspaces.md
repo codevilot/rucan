@@ -36,7 +36,7 @@ From **+ New workspace**, choose **Edit SSH config**. The editor opens on the ri
 
 ![The SSH config open in a terminal editor in Rucan's right-hand work area](images/ssh-config-editor.png)
 
-For network interruptions, use **SSH connect and resume** from the local command palette when the server has tmux. Rucan retries the connection and reattaches to the remote tmux session. Press **Enter** to retry immediately during a wait, or **Ctrl+C** to stop. If OpenSSH prompts for your password again, complete the prompt in the terminal. See [remote setup](remote.md) for the agent-backed workflow.
+SSH tabs opened from the local palette or workspace chooser stay visible and retry after connection failures. **SSH connect** reopens a fresh shell. **SSH connect and resume** reattaches to the existing tmux session when the server has tmux. Press **Enter** to retry immediately during a wait, or **Ctrl+C** to stop. If OpenSSH prompts for your password again, complete the prompt in the terminal. See [remote setup](remote.md) for the agent-backed workflow.
 
 ## Keep working across sessions
 

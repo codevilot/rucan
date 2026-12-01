@@ -367,9 +367,10 @@ fn spawn(
     }
     let cwd = resolve_path(&cwd)?;
     let id = Uuid::new_v4();
-    let reconnect_target = ssh_reconnect_target(&command, &args);
-    let ssh_reconnect = reconnect_target.is_some();
-    let ssh_target = reconnect_target.or_else(|| ssh_target(&command, &args));
+    let (ssh_target, ssh_reconnect) = match ssh_worker_target(&command, &args) {
+        Some((target, resumes_tmux)) => (Some(target), resumes_tmux),
+        None => (ssh_target(&command, &args), false),
+    };
     let mut program = CommandBuilder::new(command);
     program.args(args);
     program.cwd(&cwd);
@@ -447,7 +448,7 @@ fn ssh_target(command: &str, args: &[String]) -> Option<String> {
     valid_ssh_target(target).then(|| target.clone())
 }
 
-fn ssh_reconnect_target(command: &str, args: &[String]) -> Option<String> {
+fn ssh_worker_target(command: &str, args: &[String]) -> Option<(String, bool)> {
     if Path::new(command).file_name()?.to_str()? != "node" {
         return None;
     }
@@ -459,7 +460,7 @@ fn ssh_reconnect_target(command: &str, args: &[String]) -> Option<String> {
     } else {
         args
     };
-    let [runner, target, ..] = args else {
+    let [runner, target, options @ ..] = args else {
         return None;
     };
     let runner = Path::new(runner);
@@ -467,7 +468,12 @@ fn ssh_reconnect_target(command: &str, args: &[String]) -> Option<String> {
         && ["ssh-reconnect-runner.js", "ssh-reconnect-runner.ts"]
             .contains(&runner.file_name()?.to_str()?)
         && valid_ssh_target(target))
-    .then(|| target.clone())
+    .then(|| {
+        let resumes_tmux = options
+            .first()
+            .is_none_or(|arg| arg != "--rucan-retry-shell");
+        (target.clone(), resumes_tmux)
+    })
 }
 
 fn valid_ssh_target(target: &str) -> bool {

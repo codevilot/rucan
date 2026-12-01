@@ -344,6 +344,16 @@ class InteractiveWorkspace {
     const target =
       current?.sshTarget ??
       (foreground?.type === "destination" ? foreground.target : undefined);
+    // Older agents identified every instance of the retry worker as a tmux session.
+    const knownWorker =
+      current?.sshReconnect && current.pid && !this.#host
+        ? await localForegroundSsh(current.pid)
+        : undefined;
+    const resumesTmux =
+      knownWorker?.type === "destination"
+        ? knownWorker.reconnect === true
+        : current?.sshReconnect === true ||
+          (foreground?.type === "destination" && foreground.reconnect === true);
     const workspace = target
       ? await openSshShell(
           this.#client,
@@ -352,9 +362,7 @@ class InteractiveWorkspace {
           target,
           current?.sshTarget ? directories?.reported : undefined,
           !this.#host,
-          current?.sshReconnect === true ||
-            (foreground?.type === "destination" &&
-              foreground.reconnect === true),
+          resumesTmux,
         )
       : await createWorkspace(
           this.#client,

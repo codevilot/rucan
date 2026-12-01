@@ -1,6 +1,6 @@
 import type { Config } from "../config/schema.js";
 import type { SessionClient } from "../protocol/client.js";
-import { reconnectingSsh } from "./ssh-reconnect.js";
+import { reconnectingSsh, sshRetryProgram } from "./ssh-reconnect.js";
 import { sshShellCommand } from "./ssh-directory-report.js";
 import { sshSharingArgs } from "./ssh-sharing.js";
 import type { Geometry } from "./screen.js";
@@ -22,15 +22,15 @@ export async function openSshShell(
   args.push("-o", "StrictHostKeyChecking=ask");
   if (reconnect && !local)
     throw new Error("Open resumable SSH from the local workspace.");
-  const program = reconnect
-    ? reconnectingSsh(args, target, directory)
-    : { command: "ssh", args };
-  if (!reconnect) {
-    const command = sshShellCommand(directory);
-    if (Buffer.byteLength(command) > 4096)
-      throw new Error("The SSH working directory is too long.");
-    args.push("-t", "--", target, command);
-  }
+  const shellCommand = reconnect ? undefined : sshShellCommand(directory);
+  if (shellCommand && Buffer.byteLength(shellCommand) > 4096)
+    throw new Error("The SSH working directory is too long.");
+  const program =
+    shellCommand === undefined
+      ? reconnectingSsh(args, target, directory)
+      : local
+        ? sshRetryProgram(args, target, shellCommand, "shell")
+        : { command: "ssh", args: [...args, "-t", "--", target, shellCommand] };
   const workspace = decodeWorkspace(
     await client.request({
       type: "create",
@@ -46,6 +46,6 @@ export async function openSshShell(
   return {
     ...workspace,
     sshTarget: target,
-    ...(reconnect ? { sshReconnect: true } : {}),
+    sshReconnect: reconnect,
   };
 }

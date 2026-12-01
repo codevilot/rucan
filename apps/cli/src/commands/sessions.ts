@@ -3,6 +3,8 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { connectRemoteAgent } from "../agent/ssh.js";
 import { connectLocalAgent } from "../agent/local.js";
+import { validSshDestination } from "../agent/ssh-destination.js";
+import { sshRetryProgram } from "../terminal/ssh-reconnect.js";
 
 const names = new Set([
   "status",
@@ -15,6 +17,24 @@ const names = new Set([
   "rename",
   "shutdown",
 ]);
+
+function interactiveSsh(args: readonly string[]) {
+  const verify = args[0] === "-o" && args[1] === "StrictHostKeyChecking=ask";
+  const destination = verify ? args.slice(2) : args;
+  const target =
+    destination.length === 1
+      ? destination[0]
+      : destination.length === 2 && destination[0] === "--"
+        ? destination[1]
+        : undefined;
+  if (!target || !validSshDestination(target)) return undefined;
+  return sshRetryProgram(
+    verify ? args.slice(0, 2) : [],
+    target,
+    undefined,
+    "shell",
+  );
+}
 
 export async function runSessionCommand(
   args: readonly string[],
@@ -55,10 +75,11 @@ export async function runSessionCommand(
       const shell =
         argument ?? (host ? undefined : process.env.SHELL) ?? "/bin/sh";
       const cols = Math.min(500, process.stdout.columns || 80);
+      const program =
+        !host && shell === "ssh" ? interactiveSsh(rest) : undefined;
       const description = await client.request({
         type: "create",
-        command: shell,
-        args: rest,
+        ...(program ?? { command: shell, args: rest }),
         cwd: host ? "~" : process.cwd() || homedir(),
         name: basename(shell),
         cols,

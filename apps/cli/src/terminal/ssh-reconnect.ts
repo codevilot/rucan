@@ -22,6 +22,15 @@ export function reconnectingSsh(
   const remote = `sh -c ${quoteSshScript(script)}`;
   if (Buffer.byteLength(remote) > 4096)
     throw new Error("The SSH working directory is too long.");
+  return sshRetryProgram(args, target, remote, "tmux");
+}
+
+export function sshRetryProgram(
+  options: readonly string[],
+  target: string,
+  remote: string | undefined,
+  mode: "shell" | "tmux",
+): { command: string; args: string[] } {
   const development = import.meta.url.endsWith(".ts");
   const runner = fileURLToPath(
     new URL(
@@ -35,17 +44,18 @@ export function reconnectingSsh(
       ...(development ? ["--experimental-strip-types"] : []),
       runner,
       target,
-      ...args,
-      "-tt",
+      ...(mode === "shell" ? ["--rucan-retry-shell"] : []),
+      ...options,
       "-o",
       "ConnectTimeout=5",
       "-o",
       "ServerAliveInterval=5",
       "-o",
       "ServerAliveCountMax=2",
+      mode === "shell" ? "-t" : "-tt",
       "--",
       target,
-      remote,
+      ...(remote === undefined ? [] : [remote]),
     ],
   };
 }

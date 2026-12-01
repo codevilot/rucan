@@ -110,7 +110,13 @@ export async function localForegroundSsh(
       );
       const target = runner >= 0 ? args[runner + 1] : undefined;
       if (target && validSshDestination(target))
-        return { type: "destination", target, reconnect: true };
+        return {
+          type: "destination",
+          target,
+          ...(args[runner + 2] === "--rucan-retry-shell"
+            ? {}
+            : { reconnect: true }),
+        };
     }
     if (command !== "ssh" || (await foregroundGroup(pid)) !== group) return;
     const target =
