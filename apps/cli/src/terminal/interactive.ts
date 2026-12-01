@@ -426,11 +426,13 @@ class InteractiveWorkspace {
       (foreground?.type === "destination"
         ? foreground.target
         : foreground?.displayTarget);
-    const host =
-      (workspace.sshTarget ? directories.reportedAddress : undefined) ??
-      target ??
-      this.#host ??
-      "localhost";
+    const reportedAddress = workspace.sshTarget && directories.reportedAddress;
+    const account = target?.includes("@") ? target.split("@")[0] : undefined;
+    const host = reportedAddress
+      ? account
+        ? `${account}@${reportedAddress}`
+        : reportedAddress
+      : (target ?? this.#host ?? "localhost");
     const path = workspace.sshTarget
       ? directories.reported
       : target

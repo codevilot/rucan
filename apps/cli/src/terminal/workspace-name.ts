@@ -36,9 +36,8 @@ export function workspaceName(
   width?: number,
 ): string {
   if (!usesLocationName(workspace, agentHost)) return workspace.name;
-  const destination =
+  const host =
     workspace.location?.host ?? workspace.sshTarget ?? agentHost ?? "localhost";
-  const host = destination.split("@").at(-1) ?? destination;
   const path = workspace.location
     ? workspace.location.path
     : workspace.sshTarget
