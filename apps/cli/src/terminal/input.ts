@@ -1,9 +1,21 @@
 const pasteStart = Buffer.from("\x1b[200~");
 const pasteEnd = Buffer.from("\x1b[201~");
-const paletteKeys = [
-  Buffer.from("\x1b "),
-  Buffer.from("\x1b[32;3u"),
-  Buffer.from("\x1b[32;9u"),
+const shortcuts = [
+  { bytes: Buffer.from("\x1b "), event: { type: "palette" } as const },
+  ...[3, 9].flatMap((modifier) => [
+    {
+      bytes: Buffer.from(`\x1b[32;${modifier}u`),
+      event: { type: "palette" } as const,
+    },
+    {
+      bytes: Buffer.from(`\x1b[1;${modifier}A`),
+      event: { type: "workspace-step", offset: -1 } as const,
+    },
+    {
+      bytes: Buffer.from(`\x1b[1;${modifier}B`),
+      event: { type: "workspace-step", offset: 1 } as const,
+    },
+  ]),
 ];
 const mouseStart = Buffer.from("\x1b[<");
 
@@ -17,6 +29,7 @@ export interface MouseEvent {
 export type TerminalInput =
   | { type: "bytes"; bytes: Buffer }
   | { type: "palette" }
+  | { type: "workspace-step"; offset: -1 | 1; bytes: Buffer }
   | { type: "paste-start" | "paste-end" }
   | ({ type: "mouse" } & MouseEvent);
 
@@ -44,7 +57,7 @@ function mouseReport(
     : undefined;
 }
 
-/** Recognize palette shortcuts, bracketed paste, and the outer terminal's SGR mouse reports. */
+/** Recognize workspace shortcuts, the palette shortcut, bracketed paste, and the outer terminal's SGR mouse reports. */
 export class InputRouter {
   #paste = false;
   #tail = Buffer.alloc(0);
@@ -74,20 +87,23 @@ export class InputRouter {
       let incomplete = false;
       if (byte === 0x1b) {
         const remainder = input.subarray(index);
-        const paletteKey = this.#paste
+        const shortcut = this.#paste
           ? undefined
-          : paletteKeys.find((key) =>
-              key
+          : shortcuts.find(({ bytes }) =>
+              bytes
                 .subarray(0, remainder.length)
-                .equals(remainder.subarray(0, key.length)),
+                .equals(remainder.subarray(0, bytes.length)),
             );
         const marker = this.#paste ? pasteEnd : pasteStart;
         const candidate = remainder.subarray(0, marker.length);
-        if (paletteKey) {
-          if (remainder.length < paletteKey.length) incomplete = true;
+        if (shortcut) {
+          if (remainder.length < shortcut.bytes.length) incomplete = true;
           else {
-            event = { type: "palette" };
-            length = paletteKey.length;
+            event =
+              shortcut.event.type === "workspace-step"
+                ? { ...shortcut.event, bytes: shortcut.bytes }
+                : shortcut.event;
+            length = shortcut.bytes.length;
           }
         } else if (marker.subarray(0, candidate.length).equals(candidate)) {
           if (candidate.length < marker.length) {

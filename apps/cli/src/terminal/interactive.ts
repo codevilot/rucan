@@ -631,6 +631,17 @@ class InteractiveWorkspace {
   }
 
   async #input(event: TerminalInput, replayClick = false): Promise<void> {
+    if (event.type === "workspace-step") {
+      if (this.#mode === "terminal") {
+        const currentId = this.#pendingWorkspace ?? this.#selected?.id;
+        const index = this.#workspaces.findIndex(({ id }) => id === currentId);
+        const next =
+          index < 0 ? undefined : this.#workspaces[index + event.offset];
+        if (next) await this.#select(next);
+        return;
+      }
+      event = { type: "bytes", bytes: event.bytes };
+    }
     if (
       this.#paneDrag &&
       event.type === "bytes" &&

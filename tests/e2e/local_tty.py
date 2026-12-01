@@ -679,6 +679,14 @@ def exercise_session_exit(node, env):
         assert " 3 ◇ next-shell".encode() in frame
         assert "next-shell ✎".encode() in frame
         assert "[+] [×]".encode() in frame
+        modifier = "Option" if sys.platform == "darwin" else "Alt"
+        assert f"{modifier}+↑/↓ Switch workspace".encode() in frame
+        os.write(master, b"\x1b[1;3A\x1b[1;3B")
+        read_until(master, "›2 ◇ middle-shel".encode())
+        os.write(master, b"\x1b[1;9B")
+        read_until(master, "›3 ◇ next-shell".encode())
+        os.write(master, b"\x1b[1;3B\x1b[1;3A\x1b[1;3A")
+        read_until(master, "›1 ◇ first-shell".encode())
         os.write(master, b"\x1b[<0;17;5M\x1b[<0;17;5m")
         frame = read_until(master, b"Enter Save")
         assert b"Rename workspace" in frame and "next-shell▏".encode() in frame
