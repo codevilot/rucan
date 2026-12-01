@@ -281,9 +281,15 @@ def exercise_agent_recovery(node, env, agent):
     try:
         read_until(master, PALETTE_HINT)
         choose_action(master, "Select terminal text")
-        read_until(master, b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l")
+        frame = read_until(master, b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l")
+        assert b"WORKSPACES" not in frame
+        os.write(master, b"stty size\r")
+        read_until(master, b"22 100")
         choose_action(master, "Resume mouse controls")
-        read_until(master, b"\x1b[?1006h\x1b[?1003h")
+        frame = read_until(master, b"\x1b[?1006h\x1b[?1003h")
+        assert b"WORKSPACES" in frame
+        os.write(master, b"stty size\r")
+        read_until(master, b"22 75")
         os.write(master, b"saved=alive; printf 'BEFORE-%s\\n' \"$saved\"\r")
         read_until(master, b"BEFORE-alive")
         agent.send_signal(signal.SIGSTOP)
@@ -441,6 +447,14 @@ def exercise_workspace_launcher(node, env, path):
         running = [entry for entry in sessions if entry["state"]["type"] == "running"]
         assert sum(entry.get("sshTarget") == "saved-fixture" for entry in running) == 1
         assert sum(entry["name"] == "tty-test" and not entry.get("sshTarget") for entry in running) == 3
+        choose_action(master, "Close UI")
+        read_until(master, b"\x1b[?1049l")
+        assert process.wait(timeout=5) == 0
+        ssh_session = next(entry for entry in running if entry.get("sshTarget") == "saved-fixture")
+        resume_env = dict(client_env, RUCAN_RESUME_SESSION=ssh_session["id"])
+        process = subprocess.Popen(node, env=resume_env, stdin=slave, stdout=slave, stderr=slave)
+        frame = read_until(master, PALETTE_HINT)
+        assert "›3 ◇ 192… / demo".encode() in frame or "›3 ◇ saved-fixt".encode() in frame
         choose_action(master, "Close UI")
         read_until(master, b"\x1b[?1049l")
         assert process.wait(timeout=5) == 0
@@ -690,7 +704,6 @@ def exercise_split_panes(node, env):
         assert detached["state"]["type"] == "running"
 
         mouse(0, 10, 4)
-        hover(29, 12, 26, 13)
         mouse(0, 29, 12, release=True)
         read_until(master, "middle-pane".encode())
         click(30, 2)

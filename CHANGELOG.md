@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.32
+
+- Restore sidebar workspace order after restarting or updating Rucan.
+- Keep sidebar drags for pane placement and hide the sidebar during terminal-native text selection.
+
 ## 0.1.31
 
 - Keep local interactive SSH tabs open and retry after connection failures, including on servers without tmux.
