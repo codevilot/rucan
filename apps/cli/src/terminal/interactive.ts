@@ -1,5 +1,10 @@
 import { openDefaultApplication } from "./open-default-application.js";
-import { copyMacText, TextSelection } from "./text-selection.js";
+import {
+  copyMacText,
+  TextSelection,
+  type SelectedRow,
+  type SelectionArea,
+} from "./text-selection.js";
 import { usesLocationName, workspaceName } from "./workspace-name.js";
 import { posix } from "node:path";
 import { availableUpdate, skipUpdate } from "../release/updates.js";
@@ -137,7 +142,10 @@ class InteractiveWorkspace {
   #mode: Mode = "terminal";
   #outsideModalPress = false;
   #textSelection = false;
-  #selection: TextSelection | undefined;
+  #selection:
+    | { type: "dragging"; range: TextSelection }
+    | { type: "copied"; range: TextSelection; rows: readonly SelectedRow[] }
+    | undefined;
   #closeTarget: NativeWorkspace | undefined;
   #status = "";
   #watchStatus = "";
@@ -363,6 +371,7 @@ class InteractiveWorkspace {
   }
 
   async #select(workspace: NativeWorkspace, render = true): Promise<void> {
+    this.#selection = undefined;
     const previous = this.#selected;
     let controls: boolean;
     try {
@@ -829,6 +838,10 @@ class InteractiveWorkspace {
       return;
     }
     if (this.#mode === "terminal") {
+      if (this.#selection?.type === "copied") {
+        this.#selection = undefined;
+        this.#draw();
+      }
       await this.#forward(event.bytes);
       return;
     }
@@ -920,7 +933,12 @@ class InteractiveWorkspace {
       this.#sidebar.dragging
     )
       return false;
-    const selection = this.#selection;
+    const state = this.#selection;
+    if (state?.type === "copied" && !event.release && event.button === 0) {
+      this.#selection = undefined;
+      this.#draw();
+    }
+    const selection = state?.type === "dragging" ? state.range : undefined;
     if (selection && event.release && event.button === 0) {
       this.#selection = undefined;
       selection.end = event;
@@ -935,11 +953,10 @@ class InteractiveWorkspace {
         await this.#input({ ...event, release: false }, true);
         await this.#input(event, true);
       } else {
-        const text = selection
-          .rows()
-          .map(({ text }) => text.trimEnd())
-          .join("\n");
+        const rows = selection.rows();
+        const text = rows.map(({ text }) => text.trimEnd()).join("\n");
         if (text) {
+          this.#selection = { type: "copied", range: selection, rows };
           if (process.platform === "darwin") await copyMacText(text);
           else this.#screen.copyText(text);
           this.#status = "Copied terminal text";
@@ -954,18 +971,33 @@ class InteractiveWorkspace {
       return true;
     }
     if (event.release || event.button !== 0) return false;
+    const area = this.#terminalSelectionArea(event);
+    if (!area) return false;
+    this.#selection = {
+      type: "dragging",
+      range: new TextSelection(area, event),
+    };
+    return true;
+  }
 
+  #terminalSelectionArea({
+    row,
+    col,
+  }: {
+    row: number;
+    col: number;
+  }): SelectionArea | undefined {
     const { panes } = this.#panes.view(this.#layout);
     const pane =
       panes.length > 1
-        ? panes.find((entry) => contains(entry, event.row, event.col))
+        ? panes.find((entry) => contains(entry, row, col))
         : undefined;
-    if (panes.length > 1 && !pane) return false;
+    if (panes.length > 1 && !pane) return;
     const snapshot =
       !pane || pane.id === this.#selected?.id
         ? this.#snapshot
         : this.#paneWatches.snapshot(pane.id);
-    if (!snapshot) return false;
+    if (!snapshot) return;
     const area = pane
       ? { x: pane.x, y: pane.y + 1, width: pane.width, height: pane.height - 1 }
       : {
@@ -974,12 +1006,8 @@ class InteractiveWorkspace {
           width: this.#layout.terminalCols,
           height: this.#layout.terminalRows,
         };
-    if (!contains(area, event.row, event.col)) return false;
-    this.#selection = new TextSelection(
-      { ...area, grid: snapshot.grid },
-      event,
-    );
-    return true;
+    if (contains(area, row, col)) return { ...area, grid: snapshot.grid };
+    return undefined;
   }
 
   #sidebarHit({ row, col }: MouseEvent) {
@@ -1499,8 +1527,17 @@ class InteractiveWorkspace {
             : undefined,
     });
     screen.textSelection = this.#textSelection;
-    if (this.#selection?.moved && this.#mode === "terminal")
-      screen.selectedRows = this.#selection.rows();
+    if (this.#mode === "terminal" && this.#selection) {
+      const selection = this.#selection;
+      if (selection.type === "dragging" && selection.range.moved) {
+        screen.selectedRows = selection.range.rows();
+      } else if (selection.type === "copied") {
+        const area = this.#terminalSelectionArea(selection.range.start);
+        if (area && selection.range.stillVisible(area, selection.rows))
+          screen.selectedRows = selection.rows;
+        else this.#selection = undefined;
+      }
+    }
     if (this.#textSelection && this.#mode === "terminal")
       screen.footer += " · Text selection";
     if (this.#mode === "terminal") {

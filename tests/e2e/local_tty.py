@@ -190,14 +190,23 @@ def exercise_large_paste(node, env):
         os.write(master, b"printf '\\033[?1002h\\033[?1006h\\033[2J\\033[HSELECT-%s\\n' demo\r")
         read_until(master, b"SELECT-demo")
         os.write(master, b"\x1b[<0;26;2M\x1b[<32;36;2M\x1b[<0;36;2m")
+        frame = b""
         if sys.platform != "darwin":
-            read_until(master, b"\x1b]52;c;" + base64.b64encode(b"SELECT-demo"))
-        read_until(master, b"Copied terminal text")
+            frame = read_until(master, b"\x1b]52;c;" + base64.b64encode(b"SELECT-demo"))
+        if b"Copied terminal text" not in frame:
+            read_until(master, b"Copied terminal text")
         if sys.platform == "darwin":
             assert (Path(env["XDG_CONFIG_HOME"]) / "copied-text").read_bytes() == b"SELECT-demo"
-        os.write(master, b"printf '\\033[2J\\033[H%s%s\\n' 'https://' 'example.com/docs?x=1&y=2'\r")
+        os.write(master, b"\x1b[<0;26;2M\x1b[<0;36;2m")
+        highlight = b"\x1b[7mSELECT-demo"
+        frame = b""
+        if sys.platform != "darwin":
+            frame = read_until(master, b"\x1b]52;c;" + base64.b64encode(b"SELECT-demo"))
+        if highlight not in frame:
+            read_until(master, highlight)
+        os.write(master, "printf '\\033[2J\\033[H%s%s\\n' '(https://' 'example.com/docs?x=1&y=2)을'\r".encode())
         address = b"https://example.com/docs?x=1&y=2"
-        read_until(master, address)
+        read_until(master, address + ")을".encode())
         os.write(master, b"\x1b[<0;33;2M\x1b[<0;33;2m")
         read_until(master, b"Opened link in default browser")
         opened = Path(env["XDG_CONFIG_HOME"]) / "opened-file"
