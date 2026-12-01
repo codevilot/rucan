@@ -65,15 +65,40 @@ See the [architecture](docs/architecture.md) for the client, transport and agent
 
 ## Palette shortcuts
 
-- **macOS · Option+Space**. Configure your terminal's Option key to act as Meta or Esc+ so it sends Escape followed by Space. In iTerm2, this setting is in **Settings → Profiles → Keys**. You can also map Option+Space to **Send Hex Code** with `0x1b 0x20`.
-- **Linux and Windows via WSL · Alt+Space**. The terminal must pass the chord through. If Windows Terminal opens the window menu, add this entry to the `actions` array in `settings.json`. See [Windows Terminal send-input bindings](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks#send-input-commands-with-a-key-binding).
+Use the same modifier to open the palette and switch workspaces in sidebar order.
 
-  ```json
-  {
-    "command": { "action": "sendInput", "input": "\u001b[32;3u" },
-    "keys": "alt+space"
-  }
-  ```
+| Platform                  | Open palette | Previous workspace | Next workspace |
+| ------------------------- | ------------ | ------------------ | -------------- |
+| macOS                     | Option+Space | Option+↑           | Option+↓       |
+| Linux and Windows via WSL | Alt+Space    | Alt+↑              | Alt+↓          |
+
+On macOS, configure Option as Meta or Esc+ if your terminal intercepts these keys. In iTerm2, this setting is under **Settings → Profiles → Keys**. You can also map the three chords to **Send Hex Code** with `0x1b 0x20`, `0x1b 0x5b 0x31 0x3b 0x33 0x41`, and `0x1b 0x5b 0x31 0x3b 0x33 0x42`, respectively.
+
+In Windows Terminal, Alt+Space opens the window menu by default. Add these entries to the corresponding arrays in `settings.json` to forward all three chords to Rucan. [Windows Terminal send-input bindings](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks#send-input-commands-with-a-key-binding)
+
+```json
+{
+  "actions": [
+    {
+      "id": "Rucan.Palette",
+      "command": { "action": "sendInput", "input": "\u001b[32;3u" }
+    },
+    {
+      "id": "Rucan.PreviousWorkspace",
+      "command": { "action": "sendInput", "input": "\u001b[1;3A" }
+    },
+    {
+      "id": "Rucan.NextWorkspace",
+      "command": { "action": "sendInput", "input": "\u001b[1;3B" }
+    }
+  ],
+  "keybindings": [
+    { "keys": "alt+space", "id": "Rucan.Palette" },
+    { "keys": "alt+up", "id": "Rucan.PreviousWorkspace" },
+    { "keys": "alt+down", "id": "Rucan.NextWorkspace" }
+  ]
+}
+```
 
 The palette button in the footer also opens the command palette. Click a visible HTTP or HTTPS address to open it in your default browser. Drag across a terminal pane to highlight text and copy it on release. To use your terminal's native selection instead, choose **Select terminal text** in the palette. Use the keyboard shortcut to reopen the palette and choose **Resume mouse controls** to restore sidebar and pane clicks.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.29
+
+- Switch to the previous or next workspace using the command palette modifier and the arrow keys.
+- Show explicitly supplied SSH accounts in sidebar labels.
+
 ## 0.1.28
 
 - Update default sidebar labels for foreground SSH sessions, including common connection flags.

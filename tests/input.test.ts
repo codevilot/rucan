@@ -67,3 +67,23 @@ it("preserves shortcut bytes inside paste and forwards other CSI-u keys", () => 
     { type: "bytes", bytes: controlSpace },
   ]);
 });
+
+it("routes split and repeated workspace shortcuts without consuming paste bytes", () => {
+  const router = new InputRouter();
+  const up = Buffer.from("\x1b[1;3A");
+  const down = Buffer.from("\x1b[1;9B");
+  expect([...router.route(up.subarray(0, 5))]).toEqual([]);
+  expect([...router.route(Buffer.concat([up.subarray(5), down]))]).toEqual([
+    { type: "workspace-step", offset: -1, bytes: up },
+    { type: "workspace-step", offset: 1, bytes: down },
+  ]);
+  expect([
+    ...router.route(
+      Buffer.concat([Buffer.from("\x1b[200~"), up, Buffer.from("\x1b[201~")]),
+    ),
+  ]).toEqual([
+    { type: "paste-start" },
+    { type: "bytes", bytes: up },
+    { type: "paste-end" },
+  ]);
+});

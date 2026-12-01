@@ -11,8 +11,8 @@ export type Mode =
   | "rename"
   | "hosts";
 
-export const paletteShortcut =
-  process.platform === "darwin" ? "Option+Space" : "Alt+Space";
+const shortcutModifier = process.platform === "darwin" ? "Option" : "Alt";
+export const paletteShortcut = `${shortcutModifier}+Space`;
 
 export function footerFor(
   mode: Mode,
@@ -42,7 +42,7 @@ export function footerFor(
     case "ssh":
       return "Esc Palette · Enter Connect";
     case "terminal":
-      return `${paletteShortcut} Palette · exit Close shell`;
+      return `${paletteShortcut} Palette · ${shortcutModifier}+↑/↓ Switch workspace · exit Close shell`;
   }
 }
 
