@@ -4,7 +4,7 @@ import type { Rect } from "./panes.js";
 import type { TerminalSnapshot } from "./snapshot.js";
 
 type Point = { row: number; col: number };
-type SelectionArea = Rect & { grid: TerminalSnapshot["grid"] };
+export type SelectionArea = Rect & { grid: TerminalSnapshot["grid"] };
 export interface SelectedRow {
   row: number;
   col: number;
@@ -12,6 +12,22 @@ export interface SelectedRow {
 }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function trimUrlToken(token: string): string {
+  const openings: string[] = [];
+  let end = token.length;
+  for (let index = 0; index < token.length; index++) {
+    const character = token[index];
+    if (character === "(" || character === "[") openings.push(character);
+    else if (character === ")" || character === "]") {
+      if (openings.pop() !== (character === ")" ? "(" : "[")) {
+        end = index;
+        break;
+      }
+    }
+  }
+  return token.slice(0, end).replace(/[.,;!?}]+$/u, "");
+}
 
 export class TextSelection {
   constructor(
@@ -35,9 +51,7 @@ export class TextSelection {
       .join("");
     const clicked = start.col - area.x;
     for (const match of line.matchAll(/\bhttps?:\/\/[^\s<>"'\x60]+/giu)) {
-      const text = match[0]
-        .replace(/[.,;!?}]+$/u, "")
-        .replace(/^([^([]+)[)\]]+$/u, "$1");
+      const text = trimUrlToken(match[0]);
       const col = stringWidth(line.slice(0, match.index));
       if (clicked < col || clicked >= col + stringWidth(text)) continue;
       if (text.length > 2048 || /[\p{Cc}\p{Bidi_Control}]/u.test(text))
@@ -57,7 +71,22 @@ export class TextSelection {
     return undefined;
   }
 
-  rows(): SelectedRow[] {
+  stillVisible(area: SelectionArea, selected: readonly SelectedRow[]): boolean {
+    if (
+      area.x !== this.area.x ||
+      area.y !== this.area.y ||
+      area.width !== this.area.width ||
+      area.height !== this.area.height
+    )
+      return false;
+    if (area.grid === this.area.grid) return true;
+    return this.rows(area.grid).every(
+      ({ col, text }, index) =>
+        col === selected[index]?.col && text === selected[index]?.text,
+    );
+  }
+
+  rows(grid = this.area.grid): SelectedRow[] {
     const { area, start, end } = this;
     const clamp = (point: Point): Point => ({
       row: Math.max(area.y, Math.min(area.y + area.height - 1, point.row)),
@@ -76,7 +105,7 @@ export class TextSelection {
       let col = area.x;
       let text = "";
       let firstCol = left;
-      for (const [width, span] of area.grid.lines[row - area.y] ?? []) {
+      for (const [width, span] of grid.lines[row - area.y] ?? []) {
         let cell = col;
         for (const { segment } of graphemes.segment(span)) {
           const length = stringWidth(segment);

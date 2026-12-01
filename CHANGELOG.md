@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.31
+
+- Keep terminal text highlighted after copying until the next interaction or a change to the selected text.
+- Stop clicked URLs at an unmatched closing parenthesis or bracket, even when prose follows without a space.
+
 ## 0.1.30
 
 - Drag workspace rows into split panes from their labels, numbers, or empty space. Hovering highlights the row, and dragging stays active through layout changes.
