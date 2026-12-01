@@ -121,7 +121,16 @@ class InteractiveWorkspace {
   readonly #sidebar = new SidebarLayout();
   readonly #panes = new PaneLayout();
   readonly #paneWatches: PaneWatches;
-  #paneDrag: { id: string; moved: boolean; preview?: Rect } | undefined;
+  #hoveredWorkspace: string | undefined;
+  #paneDrag:
+    | {
+        id: string;
+        row: number;
+        col: number;
+        moved: boolean;
+        preview: Rect | undefined;
+      }
+    | undefined;
   #paneDivider: Divider | undefined;
   readonly #explorer: Explorer;
   #layout = geometry(process.stdout.rows || 24, process.stdout.columns || 80);
@@ -205,7 +214,8 @@ class InteractiveWorkspace {
           this.#sidebar.side,
         );
         if (!this.#layout.sidebar) this.#sidebar.cancelDrag();
-        this.#paneDrag = undefined;
+        this.#hoveredWorkspace = undefined;
+        this.#refreshPaneDrop();
         this.#selection = undefined;
         this.#paneDivider = undefined;
         this.#draw();
@@ -468,11 +478,9 @@ class InteractiveWorkspace {
     const closedPanes = this.#panes.ids.filter((id) => !runningIds.has(id));
     for (const id of closedPanes) this.#panes.remove(id);
     if (closedPanes.length) this.#paneDivider = undefined;
-    if (
-      this.#paneDrag &&
-      (closedPanes.length || !runningIds.has(this.#paneDrag.id))
-    )
+    if (this.#paneDrag && !runningIds.has(this.#paneDrag.id))
       this.#paneDrag = undefined;
+    else if (closedPanes.length) this.#refreshPaneDrop();
     if (
       this.#renameDraft &&
       !workspaces.some(({ id }) => id === this.#renameDraft?.id)
@@ -730,6 +738,15 @@ class InteractiveWorkspace {
         return;
       }
       if (this.#mode !== "terminal") return;
+      if (!event.release && (event.button & ~28) === 35 && !this.#paneDrag) {
+        const hit = this.#sidebarHit(event);
+        const hovered =
+          hit?.type === "workspace" ? hit.workspace.id : undefined;
+        if (this.#hoveredWorkspace !== hovered) {
+          this.#hoveredWorkspace = hovered;
+          this.#draw();
+        }
+      }
       if (!replayClick && (await this.#selectTerminalText(event))) return;
       if (await this.#paneMouse(event)) return;
       if (
@@ -753,22 +770,12 @@ class InteractiveWorkspace {
         if (drag === "resize") await this.#resize();
         return;
       }
-      const sidebarCol =
-        this.#layout.sidebarSide === "left"
-          ? event.col
-          : event.col - (this.#layout.cols - this.#layout.sidebar + 1);
       const action =
-        !event.release && event.button === 0 && event.row < this.#layout.rows
-          ? sidebarActionAt(
-              event.row,
-              sidebarCol,
-              this.#layout.sidebar,
-              this.#layout.rows,
-              this.#workspaces,
-              this.#selected?.id,
-              this.#host,
-            )
+        !event.release && event.button === 0
+          ? this.#sidebarHit(event)
           : undefined;
+      if (action && action.type !== "workspace")
+        this.#hoveredWorkspace = undefined;
       if (action?.type === "launcher") {
         await this.#openWorkspaceLauncher();
         this.#draw();
@@ -795,22 +802,18 @@ class InteractiveWorkspace {
           await this.#pin(this.#selected);
         return;
       }
-      if (
-        sidebarCol >= 1 &&
-        sidebarCol <= this.#layout.sidebar &&
-        event.row >= 3 &&
-        !event.release &&
-        event.button === 0
-      ) {
-        const workspace = this.#workspaces[event.row - 3];
-        if (workspace && sidebarCol === 4 && workspace.ownership === "managed")
-          await this.#pin(workspace);
-        else if (workspace && sidebarCol <= 2) {
-          this.#paneDrag = { id: workspace.id, moved: false };
-        } else if (workspace) {
-          this.#mode = "terminal";
-          await this.#select(workspace);
-        }
+      if (action?.type === "pin") {
+        await this.#pin(action.workspace);
+      } else if (action?.type === "workspace") {
+        this.#hoveredWorkspace = undefined;
+        this.#paneDrag = {
+          id: action.workspace.id,
+          row: event.row,
+          col: event.col,
+          moved: false,
+          preview: undefined,
+        };
+        this.#draw();
       } else if (this.#snapshot) {
         const bytes = terminalMouse(event, this.#layout, this.#snapshot.grid);
         if (bytes) await this.#forward(bytes);
@@ -979,11 +982,37 @@ class InteractiveWorkspace {
     return true;
   }
 
+  #sidebarHit({ row, col }: MouseEvent) {
+    const { sidebar, sidebarSide, rows, cols } = this.#layout;
+    const sidebarCol =
+      sidebarSide === "left" ? col : col - (cols - sidebar + 1);
+    return sidebarActionAt(
+      row,
+      sidebarCol,
+      sidebar,
+      rows,
+      this.#workspaces,
+      this.#selected?.id,
+      this.#host,
+    );
+  }
+
+  #refreshPaneDrop(): void {
+    const drag = this.#paneDrag;
+    if (drag?.moved)
+      drag.preview = this.#panes.drop(
+        this.#layout,
+        drag.id,
+        drag.row,
+        drag.col,
+      )?.rect;
+  }
+
   async #paneMouse(event: MouseEvent): Promise<boolean> {
     const { row, col, button, release } = event;
     const drag = this.#paneDrag;
     if (drag) {
-      if (release && button === 0) {
+      if (release && (button & ~28) === 0) {
         this.#paneDrag = undefined;
         const workspace = this.#workspaces.find(({ id }) => id === drag.id);
         if (workspace && drag.moved) {
@@ -992,19 +1021,31 @@ class InteractiveWorkspace {
             drop.apply();
             await this.#select(workspace);
           }
-        } else if (
-          workspace &&
-          row === this.#workspaces.indexOf(workspace) + 3
-        ) {
-          await this.#select(workspace);
+        } else {
+          const hit = this.#sidebarHit(event);
+          if (hit?.type === "workspace" && hit.workspace.id === drag.id) {
+            this.#hoveredWorkspace = drag.id;
+            if (workspace) await this.#select(workspace);
+          }
         }
         this.#draw();
-      } else if ((button & 35) === 32) {
+      } else if (
+        (button & 35) === 32 &&
+        (drag.row !== row || drag.col !== col)
+      ) {
+        const before = drag.preview;
         drag.moved = true;
-        const drop = this.#panes.drop(this.#layout, drag.id, row, col);
-        if (drop) drag.preview = drop.rect;
-        else delete drag.preview;
-        this.#draw();
+        drag.row = row;
+        drag.col = col;
+        this.#refreshPaneDrop();
+        const after = drag.preview;
+        if (
+          before?.x !== after?.x ||
+          before?.y !== after?.y ||
+          before?.width !== after?.width ||
+          before?.height !== after?.height
+        )
+          this.#draw();
       }
       return true;
     }
@@ -1303,6 +1344,7 @@ class InteractiveWorkspace {
   }
 
   #openPalette(): void {
+    this.#hoveredWorkspace = undefined;
     this.#selection = undefined;
     this.#renameDraft = undefined;
     this.#palette = new CommandPalette(
@@ -1361,6 +1403,7 @@ class InteractiveWorkspace {
   }
 
   #applySidebar(): void {
+    this.#hoveredWorkspace = undefined;
     this.#layout = geometry(
       this.#layout.rows,
       this.#layout.cols,
@@ -1473,6 +1516,20 @@ class InteractiveWorkspace {
           focused: pane.id === this.#selected?.id,
         }));
         screen.dividers = dividers;
+      }
+      const sidebarWorkspace = this.#paneDrag?.id ?? this.#hoveredWorkspace;
+      const hoveredIndex = sidebarWorkspace
+        ? this.#workspaces.findIndex(({ id }) => id === sidebarWorkspace)
+        : -1;
+      screen.sidebarDragEnabled = this.#layout.sidebar > 0;
+      if (
+        screen.sidebarDragEnabled &&
+        hoveredIndex >= 0 &&
+        hoveredIndex + 3 < this.#layout.rows
+      ) {
+        screen.sidebarDragRow = hoveredIndex + 3;
+        screen.draggingWorkspace = this.#paneDrag !== undefined;
+        screen.footer = `${paletteShortcut} Palette · Drag into a pane to split · Click to switch`;
       }
       if (this.#paneDrag?.preview) screen.dropPreview = this.#paneDrag.preview;
     }

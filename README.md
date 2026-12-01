@@ -74,6 +74,8 @@ Use the same modifier to open the palette and switch workspaces in sidebar order
 
 On macOS, configure Option as Meta or Esc+ if your terminal intercepts these keys. In iTerm2, this setting is under **Settings → Profiles → Keys**. You can also map the three chords to **Send Hex Code** with `0x1b 0x20`, `0x1b 0x5b 0x31 0x3b 0x33 0x41`, and `0x1b 0x5b 0x31 0x3b 0x33 0x42`, respectively.
 
+In Apple Terminal, enable **Use Option as Meta key** under **Terminal → Settings → Profiles → Keyboard** for the active profile. Rucan recognizes Escape-prefixed Option arrows in both normal and application cursor modes. If a profile maps Option+↑/↓ to plain arrows, change those mappings to send distinct sequences. [Apple Terminal keyboard settings](https://support.apple.com/guide/terminal/trmlkbrd/mac)
+
 In Windows Terminal, Alt+Space opens the window menu by default. Add these entries to the corresponding arrays in `settings.json` to forward all three chords to Rucan. [Windows Terminal send-input bindings](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks#send-input-commands-with-a-key-binding)
 
 ```json
@@ -104,7 +106,7 @@ The palette button in the footer also opens the command palette. Click a visible
 
 ## Split the work area
 
-Drag a session by the number at the left of its sidebar row to an edge of a terminal pane. The highlighted area shows where the new pane will appear. Move between the left, right, top, and bottom edges to change the preview, then release to place the session. Drag an already visible session the same way to move it. Release in the center or outside the work area, or press Esc, to cancel.
+Move the pointer over a workspace row to highlight it and see the drag hint. Drag the row to an edge of a terminal pane, or click the row to switch to it. The highlighted area shows where the new pane will appear. Move between the left, right, top, and bottom edges to change the preview, then release to place the session. Drag an already visible session the same way to move it. Release in the center or outside the work area, or press Esc, to cancel.
 
 Show up to four sessions at once. Click a pane to send keyboard input to its session, and drag the divider between panes to resize them. Click **×** in a pane's header to hide it and keep the session running in the sidebar. Drag the session back into the work area to see its output again.
 

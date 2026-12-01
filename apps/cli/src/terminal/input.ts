@@ -16,6 +16,16 @@ const shortcuts = [
       event: { type: "workspace-step", offset: 1 } as const,
     },
   ]),
+  ...["[", "O"].flatMap((arrowPrefix) => [
+    {
+      bytes: Buffer.from(`\x1b\x1b${arrowPrefix}A`),
+      event: { type: "workspace-step", offset: -1 } as const,
+    },
+    {
+      bytes: Buffer.from(`\x1b\x1b${arrowPrefix}B`),
+      event: { type: "workspace-step", offset: 1 } as const,
+    },
+  ]),
 ];
 const mouseStart = Buffer.from("\x1b[<");
 

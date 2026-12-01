@@ -22,13 +22,13 @@ Press **Option+↑/↓** on macOS or **Alt+↑/↓** on Linux and Windows via WS
 
 ## Arrange terminals side by side
 
-1. Grab a workspace by its number in the sidebar.
+1. Move the pointer over a workspace row in the sidebar and drag from its name, number, or empty space. The row highlights and compatible terminals show a grab pointer.
 2. Hover near the left, right, top, or bottom edge of a terminal pane. The **Drop here** highlight shows where it will appear.
-3. Release to place it. Drop in the center or press **Esc** to cancel.
+3. Release over the preview to place the pane. The row stays grabbed as you cross the center. Release outside a drop zone or press **Esc** to cancel.
 
 ![A shaded Drop here region previewing a split on the right edge of the focused terminal](images/split-preview.png)
 
-You can display up to four terminals. Click a pane to focus it, drag the divider to resize it, or drag its workspace number again to move it. Clicking **×** in a pane header hides the pane and keeps the session running in the sidebar. The sidebar **×** opens a confirmation to end the session.
+You can display up to four terminals. Click a pane to focus it, drag the divider to resize it, or drag its workspace row again to move it. Clicking **×** in a pane header hides the pane and keeps the session running in the sidebar. The sidebar **×** opens a confirmation to end the session.
 
 ## Edit SSH aliases in the work area
 

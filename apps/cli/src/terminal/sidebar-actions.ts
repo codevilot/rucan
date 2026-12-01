@@ -101,11 +101,13 @@ export function sidebarActionAt(
   | { type: "background" }
   | { type: "close"; workspace: NativeWorkspace }
   | { type: "rename"; workspace: NativeWorkspace }
+  | { type: "pin"; workspace: NativeWorkspace }
+  | { type: "workspace"; workspace: NativeWorkspace }
   | undefined {
   if (width < 7) return undefined;
   const right = width - 1;
-  if (row === launcherRow(workspaces.length, rows) && col >= 1 && col <= right)
-    return { type: "launcher" };
+  if (row < 2 || row >= rows || col < 1 || col > right) return undefined;
+  if (row === launcherRow(workspaces.length, rows)) return { type: "launcher" };
   if (row === 2) {
     if (workspaces.length === 0) return undefined;
     if (col >= width - 5 && col <= width - 3) return { type: "background" };
@@ -125,6 +127,9 @@ export function sidebarActionAt(
     );
     if (end > 0 && col > end - renameWidth && col <= end)
       return { type: "rename", workspace };
+    if (col === 4 && workspace.ownership === "managed")
+      return { type: "pin", workspace };
+    return { type: "workspace", workspace };
   }
   return undefined;
 }

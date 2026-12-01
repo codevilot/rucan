@@ -87,3 +87,19 @@ it("routes split and repeated workspace shortcuts without consuming paste bytes"
     { type: "paste-end" },
   ]);
 });
+
+it.each(["[", "O"])(
+  "recognizes Escape-prefixed %s arrows while preserving plain arrows",
+  (prefix) => {
+    const router = new InputRouter();
+    const plain = Buffer.from(`\x1b${prefix}A\x1b${prefix}B`);
+    const up = Buffer.from(`\x1b\x1b${prefix}A`);
+    const down = Buffer.from(`\x1b\x1b${prefix}B`);
+    expect([...router.route(plain)]).toEqual([{ type: "bytes", bytes: plain }]);
+    expect([...router.route(down.subarray(0, 2))]).toEqual([]);
+    expect([...router.route(Buffer.concat([down.subarray(2), up]))]).toEqual([
+      { type: "workspace-step", offset: 1, bytes: down },
+      { type: "workspace-step", offset: -1, bytes: up },
+    ]);
+  },
+);
