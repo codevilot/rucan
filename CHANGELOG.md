@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.30
+
+- Drag workspace rows into split panes from their labels, numbers, or empty space. Hovering highlights the row, and dragging stays active through layout changes.
+- Recognize Escape-prefixed Option arrows in normal and application cursor modes.
+
 ## 0.1.29
 
 - Switch to the previous or next workspace using the command palette modifier and the arrow keys.
