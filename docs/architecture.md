@@ -14,7 +14,7 @@ The CLI loads configuration and renders local and remote agent sessions from a v
 
 The CLI owns the split layout, pane focus, and drag preview for the current UI run. A pane references an agent session ID. The compositor renders visible sessions from their cell grids and routes keyboard input to the focused session through its input lease. Narrow terminals temporarily show only the focused session while preserving the split layout. The agent continues to own each PTY and its scrollback independently of pane placement.
 
-The agent retains the destination of interactive OpenSSH tabs in their session descriptions. The CLI uses it to start a separate SSH connection when the user opens a new session from that tab.
+The agent retains the destination of interactive OpenSSH tabs in their session descriptions. The CLI uses it to start a separate SSH connection when the user opens a new session from that tab. A local SSH retry worker runs inside its agent-owned PTY and starts a new OpenSSH child after connection failures, preserving the workspace ID.
 
 The CLI resolves the selected session's working directory before opening the file explorer. The agent looks up an active PTY child's directory on its host and retains the latest OSC 7 path reported by the terminal.
 

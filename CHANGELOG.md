@@ -2,6 +2,7 @@
 
 ## 0.1.31
 
+- Keep local interactive SSH tabs open and retry after connection failures, including on servers without tmux.
 - Keep terminal text highlighted after copying until the next interaction or a change to the selected text.
 - Stop clicked URLs at an unmatched closing parenthesis or bracket, even when prose follows without a space.
 

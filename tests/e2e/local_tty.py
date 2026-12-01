@@ -109,6 +109,12 @@ def run():
             '  "-o ControlMaster=auto -o ControlPersist=60 -o ControlPath=/tmp/rucan-ssh-"*"/%C -o StrictHostKeyChecking=ask "*) shared=yes; shift 6;;\n'
             'esac\n'
             'case "$*" in\n'
+            '  "-o StrictHostKeyChecking=ask -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -t "*)\n'
+            '    shift 8; set -- -o StrictHostKeyChecking=ask "$@";;\n'
+            '  "-o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -t -- ops@192.0.2.7")\n'
+            '    set -- ops@192.0.2.7;;\n'
+            'esac\n'
+            'case "$*" in\n'
             '  "-o StrictHostKeyChecking=ask -t -- ops@192.0.2.7 sh -c "*"/srv/QA folder"*)\n'
             '    [ "$shared" = yes ] || exit 2\n'
             '    exec env SHELL="${0%/*}/ssh-login" /bin/sh -c "$6";;\n'
@@ -117,7 +123,17 @@ def run():
             '    printf "\\033]7;file://192.0.2.7/srv/QA%%20folder\\007SSH-ARGV-ok %s\\n" "$$";;\n'
             '  "-o StrictHostKeyChecking=ask -t -- saved-fixture sh -c "*)\n'
             '    [ "$shared" = yes ] || exit 2\n'
-            '    printf "\\033]7;file://192.0.2.88/srv/demo\\007SSH-ALIAS-ready\\n";;\n'
+            '    printf "\\033]7;file://192.0.2.88/srv/demo\\007SSH-ALIAS-ready\\n"\n'
+            '    if [ -f "$XDG_CONFIG_HOME/ssh-fixture-dropped" ]; then\n'
+            '      printf "SSH-ALIAS-reconnected\\n"\n'
+            '    fi\n'
+            '    while read -r input; do\n'
+            '      case "$input" in\n'
+            '        disconnect) touch "$XDG_CONFIG_HOME/ssh-fixture-dropped"; exit 255;;\n'
+            '        exit) exit 0;;\n'
+            '      esac\n'
+            '    done\n'
+            '    exit 0;;\n'
             '  *) exit 2;;\n'
             'esac\n'
             'read -r input\n'
@@ -389,6 +405,20 @@ def exercise_workspace_launcher(node, env, path):
         read_until(master, "saved-fixture▏".encode())
         os.write(master, b"\r")
         read_until(master, b"SSH-ALIAS-ready")
+        def ssh_workspace():
+            sessions = json.loads(subprocess.check_output(node + ["ls"], env=env))
+            return next(item for item in sessions if item.get("sshTarget") == "saved-fixture" and item["state"]["type"] == "running")
+
+        original = ssh_workspace()
+        assert original["sshReconnect"] is False
+        os.write(master, b"disconnect\r")
+        frame = read_until(master, b"SSH interrupted. Reconnecting")
+        assert ssh_workspace()["id"] == original["id"]
+        if b"SSH-ALIAS-reconnected" not in frame:
+            os.write(master, b"\r")
+            read_until(master, b"SSH-ALIAS-reconnected")
+        resumed = ssh_workspace()
+        assert (resumed["id"], resumed["pid"]) == (original["id"], original["pid"])
         os.write(master, b"\x1b[<0;7;6M\x1b[<0;7;6m")
         read_until(master, b"Edit SSH config")
         os.write(master, b"\x1b[<0;45;9M\x1b[<0;45;9m")
