@@ -203,9 +203,16 @@ def exercise_large_paste(node, env):
     )
     try:
         read_until(master, PALETTE_HINT)
+        os.write(master, b"\x1b[<")
+        time.sleep(0.25)
+        os.write(master, b"35;48;12M\x1b[<35;42;12M")
         os.write(master, b"printf '\\033[?1002h\\033[?1006h\\033[2J\\033[HSELECT-%s\\n' demo\r")
         read_until(master, b"SELECT-demo")
-        os.write(master, b"\x1b[<0;26;2M\x1b[<32;36;2M\x1b[<0;36;2m")
+        os.write(master, b"\x1b[<0;26;2M\x1b[<40;36;")
+        time.sleep(0.25)
+        os.write(master, b"2M")
+        read_until(master, b"\x1b[7mSELECT-demo")
+        os.write(master, b"\x1b[<8;36;2m")
         frame = b""
         if sys.platform != "darwin":
             frame = read_until(master, b"\x1b]52;c;" + base64.b64encode(b"SELECT-demo"))

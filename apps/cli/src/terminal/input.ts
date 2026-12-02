@@ -45,32 +45,40 @@ export type TerminalInput =
 
 function mouseReport(
   bytes: Buffer,
-): { event: MouseEvent; length: number } | "incomplete" | undefined {
-  const prefix = bytes.subarray(0, mouseStart.length);
-  if (!mouseStart.subarray(0, prefix.length).equals(prefix)) return undefined;
-  const text = bytes.subarray(0, 32).toString("latin1");
-  const match = /^\x1b\[<(\d{1,3});(\d{1,5});(\d{1,5})([Mm])/u.exec(text);
-  if (match) {
-    const [, button, col, row, action] = match;
-    return {
-      event: {
-        button: Number(button),
-        col: Number(col),
-        row: Number(row),
-        release: action === "m",
-      },
-      length: match[0].length,
-    };
+): { event?: MouseEvent; length: number } | "incomplete" | undefined {
+  if (!bytes.subarray(0, mouseStart.length).equals(mouseStart)) return;
+  let end = mouseStart.length;
+  // A mouse frame is bounded to the prefix, three numeric fields and a final byte.
+  while (end < Math.min(bytes.length, 32)) {
+    const byte = bytes[end];
+    if (byte === 0x4d || byte === 0x6d) {
+      const report = bytes.subarray(mouseStart.length, end).toString("latin1");
+      const match = /^(\d{1,3});(\d{1,5});(\d{1,5})$/u.exec(report);
+      const length = end + 1;
+      if (!match) return { length };
+      const [, button, col, row] = match;
+      return {
+        event: {
+          button: Number(button),
+          col: Number(col),
+          row: Number(row),
+          release: byte === 0x6d,
+        },
+        length,
+      };
+    }
+    if (byte !== 0x3b && (byte === undefined || byte < 0x30 || byte > 0x39))
+      return { length: end };
+    end++;
   }
-  return bytes.length < 32 && /^(?:\x1b|\x1b\[|\x1b\[<[\d;]*)$/u.test(text)
-    ? "incomplete"
-    : undefined;
+  return end < 32 ? "incomplete" : { length: end };
 }
 
 /** Recognize workspace shortcuts, the palette shortcut, bracketed paste, and the outer terminal's SGR mouse reports. */
 export class InputRouter {
   #paste = false;
   #tail = Buffer.alloc(0);
+  #expiredMousePrefix: Buffer = Buffer.alloc(0);
 
   get pasting(): boolean {
     return this.#paste;
@@ -80,14 +88,34 @@ export class InputRouter {
     return !this.#paste && this.#tail.length > 0;
   }
 
+  get pendingMouseReport(): boolean {
+    return this.#tail.subarray(0, mouseStart.length).equals(mouseStart);
+  }
+
   takePending(): Buffer {
     const result = this.#tail;
     this.#tail = Buffer.alloc(0);
     return result;
   }
 
+  expirePending(): Buffer {
+    const bytes = this.takePending();
+    if (
+      bytes.length > 0 &&
+      bytes.length < mouseStart.length &&
+      mouseStart.subarray(0, bytes.length).equals(bytes)
+    )
+      this.#expiredMousePrefix = bytes;
+    return bytes;
+  }
+
   *route(chunk: Buffer): Generator<TerminalInput> {
-    const tail = this.takePending();
+    let tail = this.takePending();
+    const expired = this.#expiredMousePrefix;
+    this.#expiredMousePrefix = Buffer.alloc(0);
+    const suffix = mouseStart.subarray(expired.length);
+    if (expired.length && chunk.subarray(0, suffix.length).equals(suffix))
+      tail = expired;
     const input = tail.length > 0 ? Buffer.concat([tail, chunk]) : chunk;
     let start = 0;
     for (let index = 0; index < input.length; index++) {
@@ -95,6 +123,7 @@ export class InputRouter {
       let event: TerminalInput | undefined;
       let length = 1;
       let incomplete = false;
+      let discard = false;
       if (byte === 0x1b) {
         const remainder = input.subarray(index);
         const shortcut = this.#paste
@@ -127,12 +156,13 @@ export class InputRouter {
           const mouse = mouseReport(remainder);
           if (mouse === "incomplete") incomplete = true;
           else if (mouse) {
-            event = { type: "mouse", ...mouse.event };
+            if (mouse.event) event = { type: "mouse", ...mouse.event };
+            else discard = true;
             length = mouse.length;
           }
         }
       }
-      if (!event && !incomplete) continue;
+      if (!event && !incomplete && !discard) continue;
       if (index > start)
         yield { type: "bytes", bytes: input.subarray(start, index) };
       if (incomplete) {

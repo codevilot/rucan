@@ -103,3 +103,31 @@ it.each(["[", "O"])(
     ]);
   },
 );
+
+it("recovers mouse framing after Escape or CSI was flushed", () => {
+  for (const [prefix, suffix] of [
+    ["\x1b", "[<"],
+    ["\x1b[", "<"],
+  ] as const) {
+    const router = new InputRouter();
+    expect([...router.route(Buffer.from(prefix))]).toEqual([]);
+    expect(router.expirePending()).toEqual(Buffer.from(prefix));
+    expect([...router.route(Buffer.from(`${suffix}35;48;36Mtyped`))]).toEqual([
+      { type: "mouse", button: 35, col: 48, row: 36, release: false },
+      { type: "bytes", bytes: Buffer.from("typed") },
+    ]);
+  }
+});
+
+it("drops broken mouse frames and keeps the next key or report", () => {
+  const router = new InputRouter();
+  expect([...router.route(Buffer.from("\x1b[<35;48;"))]).toEqual([]);
+  expect(router.pendingMouseReport).toBe(true);
+  expect([...router.route(Buffer.from("\x1b[<35;42;36Mtyped"))]).toEqual([
+    { type: "mouse", button: 35, col: 42, row: 36, release: false },
+    { type: "bytes", bytes: Buffer.from("typed") },
+  ]);
+  expect([...router.route(Buffer.from("\x1b[<1234;1;1Mtyped"))]).toEqual([
+    { type: "bytes", bytes: Buffer.from("typed") },
+  ]);
+});

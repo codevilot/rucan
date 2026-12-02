@@ -153,7 +153,7 @@ class InteractiveWorkspace {
   #outsideModalPress = false;
   #textSelection = false;
   #selection:
-    | { type: "dragging"; range: TextSelection }
+    | { type: "dragging"; range: TextSelection; press: MouseEvent }
     | { type: "copied"; range: TextSelection; rows: readonly SelectedRow[] }
     | undefined;
   #closeTarget: NativeWorkspace | undefined;
@@ -969,13 +969,18 @@ class InteractiveWorkspace {
       this.#sidebar.dragging
     )
       return false;
+    const button = event.button & ~28;
     const state = this.#selection;
-    if (state?.type === "copied" && !event.release && event.button === 0) {
+    if (state?.type === "copied" && !event.release && button === 0) {
       this.#selection = undefined;
       this.#draw();
     }
-    const selection = state?.type === "dragging" ? state.range : undefined;
-    if (selection && event.release && event.button === 0) {
+    if (
+      state?.type === "dragging" &&
+      event.release &&
+      (button === 0 || button === 3)
+    ) {
+      const selection = state.range;
       this.#selection = undefined;
       selection.end = event;
       if (!selection.moved) {
@@ -986,8 +991,9 @@ class InteractiveWorkspace {
           this.#draw();
           return true;
         }
-        await this.#input({ ...event, release: false }, true);
+        await this.#input({ type: "mouse", ...state.press }, true);
         await this.#input(event, true);
+        this.#draw();
       } else {
         const rows = selection.rows();
         const text = rows.map(({ text }) => text.trimEnd()).join("\n");
@@ -1001,17 +1007,19 @@ class InteractiveWorkspace {
       }
       return true;
     }
-    if (selection && (event.button & 35) === 32) {
-      selection.end = event;
+    if (state?.type === "dragging" && !event.release && button === 32) {
+      state.range.end = event;
       this.#draw();
       return true;
     }
-    if (event.release || event.button !== 0) return false;
+    if (event.release || button !== 0) return false;
+    this.#selection = undefined;
     const area = this.#terminalSelectionArea(event);
     if (!area) return false;
     this.#selection = {
       type: "dragging",
       range: new TextSelection(area, event),
+      press: event,
     };
     return true;
   }
@@ -1595,8 +1603,9 @@ class InteractiveWorkspace {
     screen.textSelection = this.#textSelection;
     if (this.#mode === "terminal" && this.#selection) {
       const selection = this.#selection;
-      if (selection.type === "dragging" && selection.range.moved) {
-        screen.selectedRows = selection.range.rows();
+      if (selection.type === "dragging") {
+        screen.selectingText = true;
+        if (selection.range.moved) screen.selectedRows = selection.range.rows();
       } else if (selection.type === "copied") {
         const area = this.#terminalSelectionArea(selection.range.start);
         if (area && selection.range.stillVisible(area, selection.rows))
