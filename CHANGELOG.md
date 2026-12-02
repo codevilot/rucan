@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.33
+
+- Request button-drag reporting before all-motion tracking for sidebar compatibility.
+- Clear the visible SSH screen between retries so the current authentication prompt is easy to find.
+- Remove the two SSH commands from the palette. SSH aliases remain available in New workspace.
+
 ## 0.1.32
 
 - Restore sidebar workspace order after restarting or updating Rucan.
