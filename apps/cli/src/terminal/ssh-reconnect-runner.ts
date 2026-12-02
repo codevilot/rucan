@@ -6,8 +6,9 @@ import { ReadStream } from "node:tty";
 const [, , , ...options] = process.argv;
 const newShell = options[0] === "--rucan-retry-shell";
 const args = newShell ? options.slice(1) : options;
-const resetShellModes =
-  "\x1b[?1049l\x1b[?1l\x1b>\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[0m";
+const clearReconnectScreen =
+  "\x1b[?1049l\x1b[?1l\x1b>\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l" +
+  "\x1b[?2004l\x1b[?6l\x1b[r\x1b[?7h\x1b[?25h\x1b[0m\x1b[2J\x1b[H";
 const stop = new AbortController();
 let child: ReturnType<typeof spawn> | undefined;
 const terminate = (): void => {
@@ -58,7 +59,13 @@ function waitToRetry(milliseconds: number): Promise<void> {
 }
 
 let retry = 1000;
+let reconnecting = false;
 while (!stop.signal.aborted) {
+  if (reconnecting)
+    process.stderr.write(
+      clearReconnectScreen +
+        "Reconnecting to SSH. Enter your password if prompted.\r\n",
+    );
   const started = Date.now();
   const ssh = spawn("ssh", args, { stdio: "inherit" });
   child = ssh;
@@ -94,9 +101,10 @@ while (!stop.signal.aborted) {
   // Stagger simultaneous retries from tabs that lost a shared transport.
   const waiting = waitToRetry(retry - Math.floor(Math.random() * 250));
   process.stderr.write(
-    (newShell ? resetShellModes : "") +
-      `\r\nSSH interrupted. Reconnecting in ${seconds}s · Enter retry · Ctrl+C stop\r\n`,
+    clearReconnectScreen +
+      `SSH interrupted. Reconnecting in ${seconds}s · Enter retry · Ctrl+C stop\r\n`,
   );
   await waiting;
+  reconnecting = true;
   retry = Math.min(retry * 2, 15000);
 }

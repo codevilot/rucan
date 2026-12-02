@@ -3,7 +3,6 @@ export type Mode =
   | "close"
   | "palette"
   | "launcher"
-  | "ssh"
   | "explorer"
   | "tmux"
   | "update"
@@ -39,8 +38,6 @@ export function footerFor(
       return "Esc Terminal · ↑↓ Select · Enter Run";
     case "launcher":
       return "Esc Cancel · ↑↓ Select · Enter Open";
-    case "ssh":
-      return "Esc Palette · Enter Connect";
     case "terminal":
       return `${paletteShortcut} Palette · ${shortcutModifier}+↑/↓ Switch workspace · exit Close shell`;
   }
