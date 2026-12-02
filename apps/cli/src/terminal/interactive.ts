@@ -14,7 +14,12 @@ import { isViewableFile, openLocalFile } from "../explorer/open-file.js";
 import { localForegroundSsh } from "./local-foreground-ssh.js";
 import { workingDirectories } from "./working-directories.js";
 import { workspaceDirectory } from "../explorer/workspace-directory.js";
-import { connectRemoteAgent } from "../agent/ssh.js";
+import {
+  authenticateRemote,
+  connectRemoteAgent,
+  RemoteAuthenticationRequired,
+  withRemoteAuthentication,
+} from "../agent/ssh.js";
 import { connectLocalAgent } from "../agent/local.js";
 import { ensureUserSshConfig, sshAliases } from "../agent/ssh-aliases.js";
 import type { Config } from "../config/schema.js";
@@ -85,8 +90,12 @@ export async function runInteractive(
   let prepared: SessionClient | undefined;
   do {
     const alias = currentHost;
-    const connect = alias ? () => connectRemoteAgent(alias) : connectLocalAgent;
-    const client = prepared ?? (await connect());
+    const connect = alias
+      ? () => connectRemoteAgent(alias, false, true)
+      : connectLocalAgent;
+    const client =
+      prepared ??
+      (await (alias ? withRemoteAuthentication(alias, connect) : connect()));
     prepared = undefined;
     try {
       next = await new InteractiveWorkspace(client, config, alias, connect).run(
@@ -158,6 +167,9 @@ class InteractiveWorkspace {
   #hosts: (string | undefined)[] = [];
   #hostIndex = 0;
   #hostTrial = 0;
+  #mountInput: (() => () => void) | undefined;
+  #unmountInput: (() => void) | undefined;
+  #authenticating = false;
   #history: TerminalSnapshot | undefined;
   #offset = 0;
   #renameDraft: RenameDraft | undefined;
@@ -236,24 +248,25 @@ class InteractiveWorkspace {
       this.#resolveExit = resolve;
     });
     this.#screen.enter();
-    let unmount: (() => void) | undefined;
     let stopRefresh: (() => void) | undefined;
     try {
       await this.#select(target ?? (await this.#new()), false);
       if (this.#stopped) return;
-      unmount = mountRawInput({
-        input: (events) => {
-          this.#receivedInput = true;
-          return this.#enqueue(async () => {
-            for (const event of events) {
-              if (this.#stopped) break;
-              await this.#input(event);
-            }
-          });
-        },
-        resize: onResize,
-        stop: () => this.#stop(),
-      });
+      this.#mountInput = () =>
+        mountRawInput({
+          input: (events) => {
+            this.#receivedInput = true;
+            return this.#enqueue(async () => {
+              for (const event of events) {
+                if (this.#stopped) break;
+                await this.#input(event);
+              }
+            });
+          },
+          resize: onResize,
+          stop: () => this.#stop(),
+        });
+      this.#unmountInput = this.#mountInput();
       this.#draw();
       stopRefresh = watchWorkspaceList(() =>
         this.#enqueue(async () => {
@@ -280,7 +293,7 @@ class InteractiveWorkspace {
       stopRefresh?.();
       this.#stop();
       this.#client.close();
-      unmount?.();
+      this.#unmountInput?.();
       this.#screen.leave();
     }
     return this.#result;
@@ -576,7 +589,13 @@ class InteractiveWorkspace {
     this.#status = "Agent disconnected · reconnecting";
     this.#draw();
     try {
-      const client = await this.#connect();
+      const client = await (this.#host
+        ? withRemoteAuthentication(
+            this.#host,
+            this.#connect,
+            this.#authenticate,
+          )
+        : this.#connect());
       if (this.#stopped) {
         client.close();
         return;
@@ -725,7 +744,8 @@ class InteractiveWorkspace {
       if (this.#mode === "palette") this.#mode = "terminal";
       else {
         if (this.#mode === "explorer") this.#explorer.leave();
-        if (this.#mode === "hosts") this.#hostTrial++;
+        if (this.#mode === "hosts" || this.#mode === "launcher")
+          this.#hostTrial++;
         this.#openPalette();
       }
       this.#draw();
@@ -734,8 +754,10 @@ class InteractiveWorkspace {
     if (this.#mode === "launcher" && this.#launcher) {
       if (event.type === "bytes") {
         const key = event.bytes.toString("utf8");
-        if (key === "\x1b") this.#mode = "terminal";
-        else await this.#launchWorkspace(this.#launcher.input(key));
+        if (key === "\x1b") {
+          this.#hostTrial++;
+          this.#mode = "terminal";
+        } else await this.#launchWorkspace(this.#launcher.input(key));
       } else if (
         event.type === "mouse" &&
         event.release &&
@@ -1144,28 +1166,72 @@ class InteractiveWorkspace {
     return true;
   }
 
+  #authenticate = async (host: string): Promise<void> => {
+    this.#authenticating = true;
+    this.#unmountInput?.();
+    this.#unmountInput = undefined;
+    this.#screen.leave();
+    process.stdout.write(
+      `Reauthenticate SSH to ${host} to resume your workspace. Ctrl+C cancels.\n`,
+    );
+    // The foreground SSH child handles Ctrl+C while it owns the terminal input.
+    const onInterrupt = (): void => {};
+    const controller = new AbortController();
+    const onStop = (): void => {
+      controller.abort();
+      this.#stop();
+    };
+    process.on("SIGINT", onInterrupt);
+    process.once("SIGTERM", onStop);
+    process.once("SIGHUP", onStop);
+    try {
+      await authenticateRemote(host, controller.signal);
+    } finally {
+      process.off("SIGINT", onInterrupt);
+      process.off("SIGTERM", onStop);
+      process.off("SIGHUP", onStop);
+      this.#authenticating = false;
+      if (!this.#stopped) {
+        this.#screen.enter();
+        this.#unmountInput = this.#mountInput?.();
+        this.#draw();
+      }
+    }
+  };
+
   #switchHost(host: string | undefined): void {
     if (host === this.#host) {
+      this.#hostTrial++;
       this.#mode = "terminal";
       return;
     }
     const trial = ++this.#hostTrial;
+    const active = (): boolean => trial === this.#hostTrial && !this.#stopped;
+    const connect = host
+      ? () => connectRemoteAgent(host, false, true)
+      : connectLocalAgent;
+    const complete = (client: SessionClient): void => {
+      if (!active()) {
+        client.close();
+        return;
+      }
+      this.#result = { type: "host", host, client };
+      this.#stop();
+    };
     this.#status = `Connecting to ${host ?? "local agent"}…`;
-    const attempt = host ? connectRemoteAgent(host) : connectLocalAgent();
-    void attempt
-      .then((client) => {
-        if (trial !== this.#hostTrial || this.#stopped) {
-          client.close();
-          return;
-        }
-        this.#result = { type: "host", host, client };
-        this.#stop();
-      })
-      .catch((error: unknown) => {
-        if (trial !== this.#hostTrial || this.#stopped) return;
-        this.#status = error instanceof Error ? error.message : String(error);
-        this.#draw();
-      });
+    void connect().then(complete, (error: unknown) => {
+      if (!active()) return;
+      if (host && error instanceof RemoteAuthenticationRequired) {
+        void this.#enqueue(async () => {
+          if (!active()) return;
+          await this.#authenticate(host);
+          if (active()) complete(await connect());
+        });
+        return;
+      }
+      this.#status = error instanceof Error ? error.message : String(error);
+      this.#draw();
+    });
   }
 
   async #pin(selected: NativeWorkspace): Promise<void> {
@@ -1413,6 +1479,11 @@ class InteractiveWorkspace {
 
   async #launchWorkspace(action: WorkspaceLaunch | undefined): Promise<void> {
     if (!action) return;
+    if (action.type === "persistent-ssh") {
+      this.#switchHost(action.host);
+      return;
+    }
+    this.#hostTrial++;
     const client = this.#host ? await connectLocalAgent() : this.#client;
     try {
       const workspace =
@@ -1485,7 +1556,7 @@ class InteractiveWorkspace {
   }
 
   #draw(): void {
-    if (this.#stopped) return;
+    if (this.#stopped || this.#authenticating) return;
     const rows = this.#layout.rows - 2;
     const screen = workspaceScreen({
       config: this.#config,

@@ -288,6 +288,12 @@ export class Screen {
 
   leave(): void {
     this.#latest = undefined;
+    this.#painted = undefined;
+    this.#paintedLayout = undefined;
+    this.#previous = [];
+    this.#blocked = false;
+    this.#keyModes = "";
+    this.#mouseMode = "";
     this.#output.off("drain", this.#onDrain);
     const pointer = this.#pointer ? resetPointer : "";
     this.#pointer = undefined;

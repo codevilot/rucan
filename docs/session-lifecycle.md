@@ -17,6 +17,8 @@ A session can occupy a pane in the split work area or run in the background. The
 
 Quit Rucan closes the UI immediately and applies `defaults.on_exit`. The default and legacy `ask` setting keep all sessions. Explicit `keep-pinned` and `terminate` settings still apply to managed sessions. External tmux sessions require independent ownership handling. Temporary orphan retention is opt-in and should only run when the session is unpinned and has no clients. Persisted metadata cannot resurrect a process after the agent or host stops.
 
+In an agent-backed workspace, the UI replaces disconnected SSH bridge channels and attaches to the same session ID. The remote agent continues to own the shell and PTY during local SSH reauthentication.
+
 Remote process survival depends on SSH detach and the host's user process cleanup policy. Detect unsupported environments and report them to the user. System policies require administrator control.
 
 After an agent request times out, the UI keeps the last screen visible and retries the connection with a capped delay. When the agent responds, the UI reacquires the input lease and refreshes the terminal. Input entered while disconnected is discarded. A workspace selected from the sidebar or palette while disconnected opens when the agent returns. A read-only view checks for the lease periodically and takes it once the current controller releases it. An interrupted output watch also retries and requests a new full snapshot when it reconnects.

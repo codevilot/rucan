@@ -15,11 +15,11 @@ COPY --from=builder /rucan-agent /rucan-agent
 FROM alpine:3.22 AS remote
 RUN apk add --no-cache openssh \
     && adduser -D rucan \
-    && passwd -d rucan \
+    && echo 'rucan:rucan-e2e-password' | chpasswd \
     && mkdir -p /home/rucan/.ssh /run/sshd \
     && chown -R rucan:rucan /home/rucan/.ssh \
     && chmod 700 /home/rucan/.ssh
-CMD ["sh", "-c", "ssh-keygen -A && exec /usr/sbin/sshd -D -e -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitRootLogin=no"]
+CMD ["sh", "-c", "ssh-keygen -A && exec /usr/sbin/sshd -D -e -o PasswordAuthentication=yes -o KbdInteractiveAuthentication=no -o PermitRootLogin=no"]
 
 FROM remote AS remote-tmux
 RUN apk add --no-cache tmux

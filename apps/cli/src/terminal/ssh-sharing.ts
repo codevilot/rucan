@@ -10,7 +10,7 @@ const managedPath = /^ControlPath=\/tmp\/rucan-ssh-\d+-[a-f0-9]{16}\/%C$/u;
 /** OpenSSH owns the connections and expires idle masters. Rucan owns the private directory. */
 export async function sshSharingArgs(
   target: string,
-  reconnect = false,
+  purpose: boolean | "agent" = false,
 ): Promise<string[]> {
   const uid = process.getuid?.();
   if (uid === undefined)
@@ -19,7 +19,13 @@ export async function sshSharingArgs(
     .update(localSocketPath())
     .update("\0")
     .update(target)
-    .update(reconnect ? "\0resume" : "")
+    .update(
+      purpose === "agent"
+        ? `\0agent\0${process.env.RUCAN_SSH_CONFIG ?? ""}`
+        : purpose
+          ? "\0resume"
+          : "",
+    )
     .digest("hex")
     .slice(0, 16);
   const directory = `/tmp/rucan-ssh-${uid}-${key}`;
@@ -39,7 +45,14 @@ export async function sshSharingArgs(
     throw new Error(
       "The SSH sharing directory must be private and owned by the current user.",
     );
-  return ["-o", master, "-o", persist, "-o", `${pathOption}${directory}/%C`];
+  return [
+    "-o",
+    purpose === "agent" ? "ControlMaster=no" : master,
+    "-o",
+    persist,
+    "-o",
+    `${pathOption}${directory}/%C`,
+  ];
 }
 
 /** Recognize Rucan's own argv when an older agent does not report SSH metadata. */

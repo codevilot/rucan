@@ -4,6 +4,7 @@ import { open } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { Duplex } from "node:stream";
 import { promisify } from "node:util";
+import { sshSharingArgs } from "../terminal/ssh-sharing.js";
 import { SessionClient } from "../protocol/client.js";
 import { validSshDestination } from "./ssh-destination.js";
 
@@ -22,8 +23,6 @@ const commonSshArguments = [
   "ServerAliveInterval=15",
   "-o",
   "ServerAliveCountMax=2",
-  "-o",
-  "BatchMode=yes",
   "-o",
   "StrictHostKeyChecking=yes",
 ];
@@ -54,27 +53,100 @@ export function validSshHost(host: string): boolean {
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u.test(host);
 }
 
-function sshArguments(host: string, script: string, direct = false): string[] {
+function sshOptions(host: string, direct: boolean): string[] {
   if (!(direct ? validSshDestination(host) : validSshHost(host)))
     throw new Error("Expected an OpenSSH alias or DNS hostname");
-  const quoted = "'" + script.replaceAll("'", "'\\''") + "'";
   const config = direct ? undefined : process.env.RUCAN_SSH_CONFIG;
   if (config && !isAbsolute(config))
     throw new Error("RUCAN_SSH_CONFIG must be absolute");
-  const options = config ? ["-F", config] : [];
-  return [...commonSshArguments, ...options, "--", host, `sh -c ${quoted}`];
+  return [...commonSshArguments, ...(config ? ["-F", config] : [])];
 }
 
-export async function inspectRemote(host: string): Promise<RemotePlatform> {
+function sshArguments(
+  host: string,
+  script: string,
+  direct = false,
+  sharing: readonly string[] = [],
+): string[] {
+  const quoted = "'" + script.replaceAll("'", "'\\''") + "'";
+  return [
+    ...sshOptions(host, direct),
+    ...sharing,
+    "-o",
+    "BatchMode=yes",
+    "--",
+    host,
+    `sh -c ${quoted}`,
+  ];
+}
+
+export class RemoteAuthenticationRequired extends Error {}
+
+/** OpenSSH reads credentials from the controlling terminal and owns the master. */
+export async function authenticateRemote(
+  host: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const options = sshOptions(host, false);
+  const sharing = await sshSharingArgs(host, "agent");
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(
+      "ssh",
+      [...options, "-MNf", ...sharing, "-o", "BatchMode=no", "--", host],
+      { stdio: "ignore", timeout: 120_000, signal },
+    );
+    child.once("error", reject);
+    child.once("exit", (code) => {
+      if (code === 0) resolve();
+      else
+        reject(
+          new Error(`SSH authentication to ${host} failed or was cancelled`),
+        );
+    });
+  });
+}
+
+export async function withRemoteAuthentication<T>(
+  host: string,
+  run: () => Promise<T>,
+  authenticate: (host: string) => Promise<void> = authenticateRemote,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!(error instanceof RemoteAuthenticationRequired)) throw error;
+    await authenticate(host);
+    return run();
+  }
+}
+
+export async function inspectRemote(
+  host: string,
+  shared = false,
+): Promise<RemotePlatform> {
+  const sharing = shared ? await sshSharingArgs(host, "agent") : [];
   const { stdout } = await promisify(execFile)(
     "ssh",
-    sshArguments(host, detect),
+    sshArguments(host, detect, false, sharing),
     {
       encoding: "utf8",
       maxBuffer: 32768,
       timeout: 10000,
     },
-  );
+  ).catch((error: unknown) => {
+    if (
+      shared &&
+      typeof error === "object" &&
+      error !== null &&
+      "stderr" in error &&
+      typeof error.stderr === "string" &&
+      authenticationDenied(error.stderr)
+    )
+      throw new RemoteAuthenticationRequired(
+        `SSH authentication required for ${host}`,
+      );
+    throw error;
+  });
   const [system, machine, runtime = "unknown", loginManager = "unknown"] =
     stdout.trim().split("\n");
   const os =
@@ -92,11 +164,17 @@ export async function inspectRemote(host: string): Promise<RemotePlatform> {
   return { os, arch, runtime, loginManager };
 }
 
+function authenticationDenied(diagnostic: string): boolean {
+  return /: Permission denied \([a-z,-]+\)\.\s*$/iu.test(diagnostic);
+}
+
 export async function connectRemoteAgent(
   host: string,
   direct = false,
+  shared = false,
 ): Promise<SessionClient> {
-  const child = spawn("ssh", sshArguments(host, bridge, direct), {
+  const sharing = shared ? await sshSharingArgs(host, "agent") : [];
+  const child = spawn("ssh", sshArguments(host, bridge, direct, sharing), {
     stdio: ["pipe", "pipe", "pipe"],
   });
   const stream = Duplex.from({ readable: child.stdout, writable: child.stdin });
@@ -112,6 +190,10 @@ export async function connectRemoteAgent(
   try {
     return await SessionClient.negotiate(stream, 12000);
   } catch (error) {
+    if (shared && authenticationDenied(diagnostic))
+      throw new RemoteAuthenticationRequired(
+        `SSH authentication required for ${host}`,
+      );
     const detail = diagnostic
       .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/gu, "")
       .trim();
@@ -126,6 +208,7 @@ export async function installRemote(
   path: string,
   expectedHash: string,
   knownPlatform?: RemotePlatform,
+  shared = false,
 ): Promise<RemotePlatform> {
   const digest = expectedHash.toLowerCase();
   if (!/^[a-f0-9]{64}$/u.test(digest))
@@ -151,7 +234,8 @@ export async function installRemote(
   }
   if (createHash("sha256").update(artifact).digest("hex") !== digest)
     throw new Error("Agent artifact SHA-256 mismatch");
-  const platform = knownPlatform ?? (await inspectRemote(host));
+  const platform = knownPlatform ?? (await inspectRemote(host, shared));
+  const sharing = shared ? await sshSharingArgs(host, "agent") : [];
   const transfer = `set -eu
 umask 077
 ${remotePaths}
@@ -175,7 +259,7 @@ if [ -e "$bin" ]; then
 fi
 ln "$tmp" "$bin"`;
   await new Promise<void>((resolve, reject) => {
-    const child = spawn("ssh", sshArguments(host, transfer), {
+    const child = spawn("ssh", sshArguments(host, transfer, false, sharing), {
       stdio: ["pipe", "inherit", "inherit"],
       timeout: 30_000,
     });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.34
+
+- Let OpenSSH prompt for a password when opening, installing, or reconnecting an agent-backed remote workspace. The remote agent keeps the existing terminal session alive during transport loss.
+
 ## 0.1.33
 
 - Request button-drag reporting before all-motion tracking for sidebar compatibility.
