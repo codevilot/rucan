@@ -25,9 +25,9 @@ export function mountRawInput(handler: Handler): () => void {
     clearTimeout(timer);
     void handler.input(router.route(chunk)).finally(() => {
       if (!active) return;
-      if (router.hasPending) {
+      if (router.hasPending && !router.pendingMouseReport) {
         timer = setTimeout(() => {
-          const bytes = router.takePending();
+          const bytes = router.expirePending();
           if (bytes.length) void handler.input([{ type: "bytes", bytes }]);
         }, 18);
       }

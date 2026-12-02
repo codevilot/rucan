@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.35
+
+- Keep terminal text selection active through mouse tracking changes and delayed mouse reports.
+- Prevent partial mouse reports from appearing as typed text in the shell.
+
 ## 0.1.34
 
 - Let OpenSSH prompt for a password when opening, installing, or reconnecting an agent-backed remote workspace. The remote agent keeps the existing terminal session alive during transport loss.

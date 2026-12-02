@@ -75,6 +75,7 @@ export interface ScreenModel {
   sidebarDragRow?: number;
   draggingWorkspace?: boolean;
   textSelection?: boolean;
+  selectingText?: boolean;
   selectedRows?: readonly SelectedRow[];
   contentLines?: readonly string[];
   paletteLines?: readonly string[];
@@ -247,7 +248,8 @@ export class Screen {
       : model.sidebarDragEnabled || grid?.mouse === "any-motion"
         ? "1003"
         : "1002";
-    if (mouse !== this.#mouseMode) {
+    // Reconfiguring tracking during a press can discard the terminal's active drag.
+    if (mouse !== this.#mouseMode && !model.selectingText) {
       output += "\x1b[?1000l\x1b[?1002l\x1b[?1003l";
       // Keep button-drag reporting on terminals that ignore all-motion tracking.
       output +=
