@@ -249,7 +249,11 @@ export class Screen {
         : "1002";
     if (mouse !== this.#mouseMode) {
       output += "\x1b[?1000l\x1b[?1002l\x1b[?1003l";
-      output += mouse === "off" ? "\x1b[?1006l" : `\x1b[?1006h\x1b[?${mouse}h`;
+      // Keep button-drag reporting on terminals that ignore all-motion tracking.
+      output +=
+        mouse === "off"
+          ? "\x1b[?1006l"
+          : "\x1b[?1006h\x1b[?1002h" + (mouse === "1003" ? "\x1b[?1003h" : "");
       this.#mouseMode = mouse;
     }
     this.#previous = lines;

@@ -30,8 +30,6 @@ interface WorkspaceScreenState {
   tmuxIndex: number;
   renameName: string | undefined;
   offset: number;
-  sshTarget: string;
-  sshReconnect: boolean;
   closeTarget: NativeWorkspace | undefined;
   paletteLines: readonly string[] | undefined;
 }
@@ -124,37 +122,28 @@ export function workspaceScreen(state: WorkspaceScreenState): ScreenModel {
                   ]
                 : explorer.content,
           }
-        : state.mode === "ssh"
-          ? {
-              contentLines: [
-                state.sshReconnect ? "SSH connect and resume" : "SSH connect",
-                `Host  ${state.sshTarget}▏`,
-                "Enter an IP, SSH alias, or user@host.",
-              ],
-            }
-          : state.mode === "close" && state.closeTarget
-            ? { paletteLines: closeDialogLines(state.closeTarget.name) }
-            : state.mode === "rename" && state.renameName !== undefined
-              ? {
-                  paletteLines: [
-                    "Rename workspace",
-                    `${state.renameName}▏`,
-                    "  Cancel",
-                    "  Save · Blank restores automatic name",
-                  ],
-                }
-              : (state.mode === "palette" || state.mode === "launcher") &&
-                  state.paletteLines
-                ? { paletteLines: state.paletteLines }
-                : {}),
+        : state.mode === "close" && state.closeTarget
+          ? { paletteLines: closeDialogLines(state.closeTarget.name) }
+          : state.mode === "rename" && state.renameName !== undefined
+            ? {
+                paletteLines: [
+                  "Rename workspace",
+                  `${state.renameName}▏`,
+                  "  Cancel",
+                  "  Save · Blank restores automatic name",
+                ],
+              }
+            : (state.mode === "palette" || state.mode === "launcher") &&
+                state.paletteLines
+              ? { paletteLines: state.paletteLines }
+              : {}),
     snapshot:
       (selection && state.layout.sidebar === 0) ||
       explorer ||
       state.mode === "palette" ||
       state.mode === "launcher" ||
       state.mode === "close" ||
-      state.mode === "rename" ||
-      state.mode === "ssh"
+      state.mode === "rename"
         ? undefined
         : state.mode === "history"
           ? state.history

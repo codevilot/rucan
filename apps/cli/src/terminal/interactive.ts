@@ -163,8 +163,6 @@ class InteractiveWorkspace {
   #renameDraft: RenameDraft | undefined;
   #palette: CommandPalette | undefined;
   #launcher: WorkspaceLauncher | undefined;
-  #sshTarget = "";
-  #sshReconnect = false;
   #tmux: TmuxTarget[] = [];
   #tmuxIndex = 0;
   #workspaces: NativeWorkspace[] = [];
@@ -867,8 +865,6 @@ class InteractiveWorkspace {
     if (this.#mode === "palette") {
       if (key === "\x1b") this.#mode = "terminal";
       else await this.#runPaletteAction(this.#palette?.input(key));
-    } else if (this.#mode === "ssh") {
-      await this.#readSshTarget(key);
     } else if (this.#mode === "explorer") {
       if (key === "\x1b") {
         this.#explorer.leave();
@@ -1365,10 +1361,6 @@ class InteractiveWorkspace {
       await this.#openWorkspaceLauncher();
     } else if (key === "E" && !this.#host) {
       await this.#openEditor(await ensureUserSshConfig());
-    } else if (key === "c" || key === "C") {
-      this.#sshReconnect = key === "C";
-      this.#sshTarget = "";
-      this.#mode = "ssh";
     } else if (key === "h") {
       this.#hosts = [
         undefined,
@@ -1477,26 +1469,6 @@ class InteractiveWorkspace {
     if (this.#update) this.#mode = "update";
   }
 
-  async #readSshTarget(key: string): Promise<void> {
-    if (key === "\x1b") this.#openPalette();
-    else if (key === "\x7f") this.#sshTarget = this.#sshTarget.slice(0, -1);
-    else if (key === "\r") {
-      const workspace = await openSshShell(
-        this.#client,
-        this.#config,
-        this.#layout,
-        this.#sshTarget,
-        undefined,
-        !this.#host,
-        this.#sshReconnect,
-      );
-      this.#workspaces.push(workspace);
-      this.#mode = "terminal";
-      await this.#select(workspace);
-    } else if (/^[a-zA-Z0-9_.:@-]+$/u.test(key))
-      this.#sshTarget = (this.#sshTarget + key).slice(0, 128);
-  }
-
   async #exit(policy: ExitPolicy): Promise<void> {
     if (policy !== "keep-all") {
       for (const workspace of await listWorkspaces(this.#client)) {
@@ -1541,8 +1513,6 @@ class InteractiveWorkspace {
       tmuxIndex: this.#tmuxIndex,
       renameName: this.#renameDraft?.name,
       offset: this.#offset,
-      sshTarget: this.#sshTarget,
-      sshReconnect: this.#sshReconnect,
       closeTarget: this.#closeTarget,
       paletteLines:
         this.#mode === "palette"

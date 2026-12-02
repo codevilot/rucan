@@ -286,7 +286,7 @@ def exercise_agent_recovery(node, env, agent):
         os.write(master, b"stty size\r")
         read_until(master, b"22 100")
         choose_action(master, "Resume mouse controls")
-        frame = read_until(master, b"\x1b[?1006h\x1b[?1003h")
+        frame = read_until(master, b"\x1b[?1006h\x1b[?1002h\x1b[?1003h")
         assert b"WORKSPACES" in frame
         os.write(master, b"stty size\r")
         read_until(master, b"22 75")
@@ -482,9 +482,11 @@ def exercise_ssh_retry(path):
         os.execvpe("node", ["node", "apps/cli/dist/terminal/ssh-reconnect-runner.js", "fixture"], env)
     reaped = False
     try:
-        read_until(master, b"Reconnecting in 4s")
+        frame = read_until(master, b"Reconnecting in 4s")
+        assert b"\x1b[2J\x1b[HSSH interrupted." in frame
         os.write(master, b"\r")
         frame = read_until(master, b"SSH-RETRY-attempt", seconds=2)
+        assert b"\x1b[2J\x1b[HReconnecting to SSH. Enter your password if prompted." in frame
         if b"Reconnecting in 8s" not in frame:
             read_until(master, b"Reconnecting in 8s")
         os.write(master, b"\x03")
@@ -843,8 +845,8 @@ def exercise_session_exit(node, env):
         read_until(master, b"LOCAL-restored")
         os.write(master, PALETTE_KEY)
         read_until(master, b"Rucan commands")
-        os.write(master, b"ssh")
-        read_until(master, b"SSH connect")
+        os.write(master, b"ssh connect")
+        read_until(master, b"No matching actions")
         os.write(master, b"\x1b")
         read_until(master, PALETTE_HINT)
         subprocess.check_output(
