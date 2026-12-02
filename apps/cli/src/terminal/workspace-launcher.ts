@@ -1,7 +1,10 @@
 import { paletteResultCount } from "./palette-layout.js";
 
 export type WorkspaceLaunch =
-  { type: "local" } | { type: "ssh"; host: string } | { type: "edit-ssh" };
+  | { type: "local" }
+  | { type: "ssh"; host: string }
+  | { type: "persistent-ssh"; host: string }
+  | { type: "edit-ssh" };
 
 export class WorkspaceLauncher {
   #index = 0;
@@ -12,10 +15,13 @@ export class WorkspaceLauncher {
     this.#items = [
       { label: "localhost", action: { type: "local" } },
       { label: "Edit SSH config", action: { type: "edit-ssh" } },
-      ...aliases.map((host) => ({
-        label: `SSH · ${host}`,
-        action: { type: "ssh" as const, host },
-      })),
+      ...aliases.flatMap((host) => [
+        { label: `SSH · ${host}`, action: { type: "ssh" as const, host } },
+        {
+          label: `Persistent SSH · ${host}`,
+          action: { type: "persistent-ssh" as const, host },
+        },
+      ]),
     ];
   }
 

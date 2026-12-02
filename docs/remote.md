@@ -8,7 +8,7 @@ Open a tab from an SSH alias in **New workspace** or a local `rucan new ssh` inv
 
 ## Agent-backed remote workspaces
 
-Use a host alias from your OpenSSH configuration. Establish trust with OpenSSH before opening the workspace. RUCAN uses non-interactive SSH with the user's existing alias, keys, ProxyJump, agent and host verification policy.
+Use a host alias from your OpenSSH configuration. Establish trust with OpenSSH before opening the workspace. Rucan uses the configured alias, keys, ProxyJump, SSH agent, and host verification. In a local terminal, `remote inspect`, `remote install`, and `remote open` can also use OpenSSH password prompts. Run `ssh <alias>` once and verify the host key if the host is new. After installation, select **Persistent SSH** for the alias in **New workspace**, or run `rucan remote open <alias>`. Start applications you want to keep running inside that workspace.
 
 ```sh
 rucan remote inspect gpu-server
@@ -28,7 +28,7 @@ The remote daemon is detached with `setsid`, with standard streams redirected. A
 
 Remote platform checks report OS, architecture and libc or macOS version. On a systemd host, the reported linger field is a clue about logout policy. Some installations terminate all processes in an SSH user scope even after the child detaches. Test this with a disposable session on the intended host. RUCAN does not enable lingering or change machine policy.
 
-Agents preserve temporary and pinned native sessions when SSH drops. Pinning controls the explicit exit policy in the workspace. Host reboot or agent shutdown ends the ownership of native PTYs. tmux sessions are owned by the tmux server and are kept separate from RUCAN's lifecycle.
+If the SSH transport drops while the workspace UI is open, the UI reconnects and attaches to the existing session. When SSH requires a password again, OpenSSH prompts in the local terminal before Rucan restores the workspace view. Agents preserve temporary and pinned native sessions when SSH drops. Pinning controls the explicit exit policy in the workspace. Host reboot or agent shutdown ends the ownership of native PTYs. tmux sessions are owned by the tmux server and are kept separate from RUCAN's lifecycle.
 
 The isolated SSH test uses a networkless Linux container and connects through OpenSSH ProxyCommand to its loopback listener. Separate SSH identities exercise reconnect after the first client process group is killed.
 

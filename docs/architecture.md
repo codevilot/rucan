@@ -33,7 +33,7 @@ Keep persistence separate from location and backend. Share filesystem RPC and ex
 
 ## Remote deployment
 
-Use the configured OpenSSH alias so existing authentication, jump hosts, identity selection and host key verification apply. Probe OS, CPU and runtime constraints using fixed commands. Check the existing agent and negotiate before suggesting installation. After approval, send an authenticated artifact from the client over SSH and install atomically in a user-owned directory. A fixed stdio bridge will connect to the same private socket as local clients. Test a detached process or user service under Linux logout policies and macOS launch contexts. Stage artifacts and exercise all four target platforms before claiming support.
+Use the configured OpenSSH alias so existing authentication, jump hosts, identity selection and host key verification apply. Probe OS, CPU and runtime constraints using fixed commands. Check the existing agent and negotiate before suggesting installation. After approval, send an authenticated artifact from the client over SSH and install atomically in a user-owned directory. A fixed stdio bridge connects to the same private socket as local clients. For interactive remote workspaces, OpenSSH can establish an authenticated master from the local controlling terminal. The control client, terminal watches, and file browser can open separate non-interactive bridge channels through that connection. Test a detached process or user service under Linux logout policies and macOS launch contexts. Stage artifacts and exercise all four target platforms before claiming support.
 
 ## Checkpoints
 

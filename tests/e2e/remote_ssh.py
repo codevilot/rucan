@@ -48,13 +48,18 @@ def environment(root, client, container, host_key):
     )
 
 
+def own_terminal():
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
 def start_terminal(env, session, command=None):
     master, slave = pty.openpty()
     try:
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
         process = subprocess.Popen(
             NODE + (command or ["attach", f"{HOST}:{session}"]), stdin=slave, stdout=slave,
-            stderr=slave, env=env, start_new_session=True,
+            stderr=slave, env=env, preexec_fn=own_terminal,
         )
     finally:
         os.close(slave)
@@ -150,6 +155,76 @@ def exercise_interactive_retry(root, env, artifact):
         output(NODE + ["shutdown", "--force"], local)
 
 
+def exercise_password_reattach(root, env, artifact, digest):
+    config = root / "password-ssh"
+    proxy = root / "password-proxy"
+    proxy_pid = root / "password-proxy-pid"
+    base = Path(env["RUCAN_SSH_CONFIG"]).read_text()
+    command = next(
+        line.strip().removeprefix("ProxyCommand ")
+        for line in base.splitlines()
+        if line.strip().startswith("ProxyCommand ")
+    )
+    proxy.write_text(
+        "#!/bin/sh\n"
+        f"printf '%s\\n' \"$$\" > {shlex.quote(str(proxy_pid))}\n"
+        f"exec {command}\n"
+    )
+    proxy.chmod(0o700)
+    config.write_text(
+        base.replace(command, shlex.quote(str(proxy)), 1)
+        + "  PubkeyAuthentication no\n  PreferredAuthentications password\n"
+    )
+    password_env = dict(env, RUCAN_SSH_CONFIG=str(config))
+    terminal, install = start_terminal(
+        password_env, None, ["remote", "install", HOST, str(artifact), digest]
+    )
+    try:
+        read_until(terminal, b"password:", seconds=20)
+        os.write(terminal, b"rucan-e2e-password\r")
+        read_until(terminal, b"Agent ready", seconds=20)
+        assert install.wait(timeout=5) == 0
+    finally:
+        stop_terminal(terminal, install, signal.SIGTERM)
+
+    try:
+        os.kill(int(proxy_pid.read_text()), signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    worker = 'export RUCAN_RECONNECT_MARKER=survived; printf "READY-%s\\n" "$RUCAN_RECONNECT_MARKER"; exec /bin/sh -i'
+    created = json.loads(output(NODE + ["new", "--host", HOST, "/bin/sh", "-c", worker], env))
+    terminal, process = start_terminal(password_env, created["id"])
+    try:
+        read_until(terminal, b"password:", seconds=20)
+        os.write(terminal, b"rucan-e2e-password\r")
+        read_until(terminal, b"READY-survived", seconds=15)
+        os.kill(int(proxy_pid.read_text()), signal.SIGTERM)
+        read_until(terminal, b"password:", seconds=25)
+        os.write(terminal, b"rucan-e2e-password\r")
+        read_until(terminal, b"\x1b[?1049h", seconds=20)
+        after = json.loads(output(NODE + ["ls", "--host", HOST], env))
+        assert [(item["id"], item["pid"]) for item in after] == [
+            (created["id"], created["pid"])
+        ]
+        for attempt in range(5):
+            os.write(terminal, b"printf 'REMOTE-%s\\n' \"$RUCAN_RECONNECT_MARKER\"\r")
+            try:
+                read_until(terminal, b"REMOTE-survived", seconds=3)
+                break
+            except AssertionError:
+                if attempt == 4:
+                    raise
+        choose_action(terminal, "Close UI")
+        read_until(terminal, b"\x1b[?1049l", seconds=10)
+        assert process.wait(timeout=15) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+        os.close(terminal)
+    output(NODE + ["kill", "--host", HOST, created["id"]], env)
+
+
 def run(root, container, artifact, with_tmux):
     host_key = None
     for _ in range(30):
@@ -184,6 +259,7 @@ def run(root, container, artifact, with_tmux):
     if with_tmux:
         exercise_tmux(first)
         return
+    exercise_password_reattach(root, first, artifact, digest)
     worker = 'echo RUNNING; while :; do echo tick >> "$HOME/ticks"; sleep .2; done'
     created = json.loads(output(NODE + ["new", "--host", HOST, "/bin/sh", "-c", worker], first))
     session = created["id"]
@@ -200,6 +276,7 @@ def run(root, container, artifact, with_tmux):
     time.sleep(1)
     assert int(shell(second, 'wc -l < "$HOME/ticks"')) > before
     inventory = json.loads(output(NODE + ["ls", "--host", HOST], second))
+    inventory = [item for item in inventory if item["state"]["type"] == "running"]
     assert len(inventory) == 1
     assert inventory[0]["pid"] == created["pid"] and inventory[0]["id"] == session
     assert inventory[0]["persistent"] and inventory[0]["state"]["type"] == "running"
