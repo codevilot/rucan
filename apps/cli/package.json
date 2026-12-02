@@ -12,7 +12,7 @@
   "dependencies": {
     "ink": "7.0.3",
     "react": "^19.2.0",
-    "string-width": "^8.3.0",
+    "string-width": "^9.0.0",
     "yaml": "^2.8.0"
   },
   "description": "All You Can. A terminal workspace manager for persistent local and SSH sessions",
