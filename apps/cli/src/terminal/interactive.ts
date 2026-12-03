@@ -785,6 +785,14 @@ class InteractiveWorkspace {
         return;
       }
       if (this.#mode !== "terminal") return;
+      // Managed SSH can retain mouse mode after a remote application exits.
+      // Forward wheel reports only while its full-screen application is active.
+      if (
+        this.#selected?.sshTarget &&
+        !this.#snapshot?.alternate &&
+        (event.button & ~29) === 64
+      )
+        return;
       if (!event.release && (event.button & ~28) === 35 && !this.#paneDrag) {
         const hit = this.#sidebarHit(event);
         const hovered =

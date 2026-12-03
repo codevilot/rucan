@@ -131,3 +131,17 @@ it("drops broken mouse frames and keeps the next key or report", () => {
     { type: "bytes", bytes: Buffer.from("typed") },
   ]);
 });
+
+it("keeps trackpad mouse reports out of the pasted shell input", () => {
+  const router = new InputRouter();
+  expect([...router.route(Buffer.from("\x1b[200~first\x1b[<65;41;"))]).toEqual([
+    { type: "paste-start" },
+    { type: "bytes", bytes: Buffer.from("first") },
+  ]);
+  expect([
+    ...router.route(Buffer.from("44M\x1b[<65;41;44Mlast\x1b[201~")),
+  ]).toEqual([
+    { type: "bytes", bytes: Buffer.from("last") },
+    { type: "paste-end" },
+  ]);
+});

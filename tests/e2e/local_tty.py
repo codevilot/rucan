@@ -123,7 +123,7 @@ def run():
             '    printf "\\033]7;file://192.0.2.7/srv/QA%%20folder\\007SSH-ARGV-ok %s\\n" "$$";;\n'
             '  "-o StrictHostKeyChecking=ask -t -- saved-fixture sh -c "*)\n'
             '    [ "$shared" = yes ] || exit 2\n'
-            '    printf "\\033]7;file://192.0.2.88/srv/demo\\007SSH-ALIAS-ready\\n"\n'
+            '    printf "\\033]7;file://192.0.2.88/srv/demo\\007\\033[?1002h\\033[?1006hSSH-ALIAS-ready\\n"\n'
             '    if [ -f "$XDG_CONFIG_HOME/ssh-fixture-dropped" ]; then\n'
             '      printf "SSH-ALIAS-reconnected\\n"\n'
             '    fi\n'
@@ -424,7 +424,8 @@ def exercise_workspace_launcher(node, env, path):
 
         original = ssh_workspace()
         assert original["sshReconnect"] is False
-        os.write(master, b"disconnect\r")
+        # The SSH shell still echoes input even though a previous app left mouse mode on.
+        os.write(master, b"\x1b[<65;41;12M" * 3 + b"disconnect\r")
         frame = read_until(master, b"SSH interrupted. Reconnecting")
         assert ssh_workspace()["id"] == original["id"]
         if b"SSH-ALIAS-reconnected" not in frame:

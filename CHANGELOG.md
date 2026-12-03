@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.36
+
+- Keep scroll-wheel reports out of ordinary managed SSH shells and bracketed paste input.
+
 ## 0.1.35
 
 - Keep terminal text selection active through mouse tracking changes and delayed mouse reports.
