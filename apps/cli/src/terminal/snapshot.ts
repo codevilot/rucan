@@ -7,6 +7,7 @@ export type Span = readonly [width: number, text: string, style: Style];
 
 export interface TerminalSnapshot {
   sequence: number;
+  alternate?: boolean;
   state: "running" | "exited" | "wait-failed";
   cursor: { row: number; column: number };
   grid: {
@@ -124,6 +125,7 @@ export function decodeSnapshot(
   }
   return {
     sequence: integer(value.sequence, 0, Number.MAX_SAFE_INTEGER),
+    alternate: value.alternate === true,
     state: choice(state.type, ["running", "exited", "wait-failed"]),
     cursor: {
       row: integer(cursor.row, 0, rows - 1),

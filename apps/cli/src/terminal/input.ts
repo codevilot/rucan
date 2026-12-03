@@ -152,11 +152,12 @@ export class InputRouter {
             event = { type: this.#paste ? "paste-start" : "paste-end" };
             length = marker.length;
           }
-        } else if (!this.#paste) {
+        } else {
           const mouse = mouseReport(remainder);
           if (mouse === "incomplete") incomplete = true;
           else if (mouse) {
-            if (mouse.event) event = { type: "mouse", ...mouse.event };
+            if (mouse.event && !this.#paste)
+              event = { type: "mouse", ...mouse.event };
             else discard = true;
             length = mouse.length;
           }
